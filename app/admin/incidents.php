@@ -55,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!in_array($status, ['resolved', 'cancelled'])) {
             $postFlashType = 'error';
-            $flash = "Only resolved or cancelled incidents can be archived.";
+            $flash = "Only completed or cancelled incidents can be archived.";
         } else {
             $pdo->prepare("UPDATE clip_reports SET archived_at = NOW() WHERE id = ?")->execute([$id]);
             if (function_exists('logActivity')) {
@@ -132,7 +132,7 @@ $incidents = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $etaStatsStmt = $pdo->prepare("SELECT AVG(c.predicted_eta_minutes) AS avg_eta,
     AVG(TIMESTAMPDIFF(SECOND, c.created_at, da.arrived_at) / 60) AS avg_ata,
-    AVG(TIMESTAMPDIFF(SECOND, c.created_at, da.arrived_at) / 60 - c.predicted_eta_minutes) AS avg_variance,
+    AVG(c.predicted_eta_minutes - TIMESTAMPDIFF(SECOND, c.created_at, da.arrived_at) / 60) AS avg_variance,
     SUM(CASE WHEN ABS(TIMESTAMPDIFF(SECOND, c.created_at, da.arrived_at) / 60 - c.predicted_eta_minutes) <= ? THEN 1 ELSE 0 END) / COUNT(*) * 100 AS pct_ontime,
     COUNT(*) AS sample_size
     FROM clip_reports c

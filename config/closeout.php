@@ -22,11 +22,15 @@ function saveCloseout(PDO $pdo, int $dispatchId): string {
     $remarks     = postStr('closeout_remarks', 255);
     $details     = postStr('incident_details', 5000);
 
-    $photoPath = null;
-    if (!empty($_FILES['incident_photo']['name']) && $_FILES['incident_photo']['error'] === UPLOAD_ERR_OK) {
-        $savedImage = saveIncidentImage($_FILES['incident_photo']);
-        $photoPath = $savedImage['path'];
-    }
+    $photoPath=$gps=$gpsSrc=$geoText=$takenAt=null;
+if (!empty($_FILES['incident_photo']['name']) && $_FILES['incident_photo']['error']===UPLOAD_ERR_OK) {
+  $savedImage=saveIncidentImage($_FILES['incident_photo']); $photoPath=$savedImage['path'];
+  if ($gps=exifGps($savedImage['absolute'])) { $gpsSrc='exif';
+    $g=reverseGeocode($gps['lat'],$gps['lng']); $geoText=$g['address']??null;
+    $takenAt=$gps['taken'] ?: date('Y-m-d H:i:s'); }
+}
+// SQL piece:  ($photoPath ? ", incident_photo=?, photo_lat=?, photo_lng=?, photo_location=?, photo_taken_at=?, photo_gps_source=?" : "")
+// after $params built:  if ($photoPath) array_push($params,$photoPath,$gps['lat']??null,$gps['lng']??null,$geoText,$takenAt,$gpsSrc);
 
     $sql = "UPDATE dispatch SET patient_name=?, patient_age_group=?, patient_sex=?, victim_count=?,
             vital_signs=?, alcohol_breath=?, closeout_remarks=?, incident_details=?"

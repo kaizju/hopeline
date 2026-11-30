@@ -13,8 +13,9 @@ $todayIncidents = $pdo->query("SELECT COUNT(*) FROM clip_reports WHERE DATE(crea
 $activeIncidents = $pdo->query("SELECT COUNT(*) FROM clip_reports WHERE status NOT IN ('resolved','cancelled')")->fetchColumn();
 $avgResponse = $pdo->query("
     SELECT AVG(TIMESTAMPDIFF(SECOND, c.created_at, d.arrived_at))
-    FROM clip_reports c JOIN dispatch d ON d.clip_report_id = c.id
-    WHERE d.arrived_at IS NOT NULL
+    FROM clip_reports c
+    JOIN dispatch d ON d.id = (SELECT MAX(d2.id) FROM dispatch d2
+                               WHERE d2.clip_report_id = c.id AND d2.arrived_at IS NOT NULL)
 ")->fetchColumn();
 
 $recentAudit = $pdo->query("SELECT * FROM user_activity_logs ORDER BY created_at DESC LIMIT 6")->fetchAll(PDO::FETCH_ASSOC);

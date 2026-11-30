@@ -9,7 +9,7 @@ function parseNeeds($s) {
 }
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
-
+require_once __DIR__ . '/../../config/closeout.php';
 requireLogin();
 if (($_SESSION['role'] ?? '') === 'user') redirect('/app/responder/dashboard.php');
 requireRole(['admin', 'manager']);
@@ -34,16 +34,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $msg = '';
   
     try {
+        if ($action === 'save_closeout') { $msg = saveCloseout($pdo, (int)($_POST['dispatch_id'] ?? 0)); }
          if ($action === 'dispatch') {
     $clipId = (int)($_POST['clip_report_id'] ?? 0);
     $teamId = (int)($_POST['team_id'] ?? 0);
 
     $pdo->beginTransaction();
 
-    $t = $pdo->prepare("SELECT name FROM teams WHERE id = ? AND archived_at IS NULL FOR UPDATE");
-    $t->execute([$teamId]);
-    $teamName = $t->fetchColumn();
-
+    $t = $pdo->prepare("SELECT name, leader_id FROM teams WHERE id = ? AND archived_at IS NULL FOR UPDATE");
+$t->execute([$teamId]); $team = $t->fetch(PDO::FETCH_ASSOC);
+$teamName = $team['name'] ?? ''; $leaderId = (int)($team['leader_id'] ?? 0);
+// vehicle query
     $c = $pdo->prepare("SELECT problem_resources FROM clip_reports WHERE id = ? AND status NOT IN ('resolved','cancelled') FOR UPDATE");
     $c->execute([$clipId]);
     $needs = parseNeeds($c->fetchColumn());
@@ -69,8 +70,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($needs as $type => $qty) {
             $q = $pdo->prepare("SELECT id FROM ptv_units
                                 WHERE vehicle_type = ? AND status = 'Available' AND archived_at IS NULL
-                                ORDER BY unit_name LIMIT " . (int)$qty . " FOR UPDATE");
-            $q->execute([$type]);
+                                ORDER BY (responder_id <=> ?) DESC, unit_name LIMIT " . (int)$qty . " FOR UPDATE");
+$q->execute([$type, $leaderId]);
             $ids = $q->fetchAll(PDO::FETCH_COLUMN);
             foreach ($ids as $id) $picked[] = (int)$id;
             if (count($ids) < $qty) $missing[] = $type . ' x' . ($qty - count($ids));
@@ -113,7 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$active) {
                 $pdo->rollBack();
                 $postFlashType = 'error';
-                $msg = 'Can\'t resolve yet — the PTV hasn\'t arrived on site.';
+                $msg = 'Can\'t complete yet — the PTV hasn\'t arrived on site.';
             } else {
                 $pdo->prepare("UPDATE clip_reports SET status='resolved' WHERE id=?")->execute([$clipId]);
                 foreach ($active as $d) {
@@ -121,7 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare("UPDATE ptv_units SET status='Returning' WHERE id=?")->execute([$d['unit_id']]);
                 }
                 $pdo->commit();
-                $msg = 'Incident marked as resolved. Unit is now returning to command center.';
+                $msg = 'Incident marked as completed. Unit is now returning to command center.';
             }
         }
     } catch (PDOException $e) {
@@ -172,6 +173,7 @@ try {
    t.name AS team_name,
    d.incident_photo, d.incident_details, d.photo_lat, d.photo_lng, d.photo_location,
    d.photo_taken_at, d.photo_gps_source, d.site_outcome, d.hospital_name,d.hospital_arrived_at, d.hospital_accepted_at, d.declined_hospitals,
+   d.arrived_at, d.patient_name, d.patient_age_group, d.patient_sex, d.victim_count, d.vital_signs, d.alcohol_breath, d.closeout_remarks,
            (SELECT dl.reason FROM delay_logs dl WHERE dl.dispatch_id=d.id AND dl.resolved_at IS NULL ORDER BY dl.started_at DESC LIMIT 1) AS active_delay_reason,
            (SELECT dl.started_at FROM delay_logs dl WHERE dl.dispatch_id=d.id AND dl.resolved_at IS NULL ORDER BY dl.started_at DESC LIMIT 1) AS active_delay_started_at,
            (SELECT dl.notes FROM delay_logs dl WHERE dl.dispatch_id=d.id AND dl.resolved_at IS NULL ORDER BY dl.started_at DESC LIMIT 1) AS active_delay_notes,
@@ -310,9 +312,10 @@ else require_once __DIR__ . '/../../assets/layouts/manager/manager_sidebar.php';
         <div class="responder-tag" style="font-weight:600;">
             Assigned to <?php echo htmlspecialchars($inc['team_name']); ?><?php echo $inc['vehicles'] ? ' · ' . htmlspecialchars($inc['vehicles']) : ''; ?>
         </div>
+
     <?php endif; ?>
 
-    <?php if (!$isAdmin): ?>
+    <?php if (!$isAdmin && canEditCloseout($inc)) closeoutButton($inc); ?>
     <?php if ($inc['dispatch_status'] === 'on_site'): ?>
         <form method="POST" style="margin-left:auto;">
             <input type="hidden" name="action" value="resolve">
@@ -343,13 +346,12 @@ else require_once __DIR__ . '/../../assets/layouts/manager/manager_sidebar.php';
         <input type="hidden" name="clip_report_id" value="<?php echo $inc['id']; ?>">
         <button type="submit" class="btn-cancel-inc">Cancel incident</button>
     </form>
-    <?php endif; ?>
 </div>
 <!-- /.incident-actions -->
             </div><!-- /.incident-card -->
             <?php endforeach; ?>
         <?php endif; ?>
-    </div><!-- /#incidentList -->
+    </div><!-- /#incidentList -->: <?php foreach ($incidents as $inc) if (!$isAdmin && canEditCloseout($inc)) closeoutModal($inc); ?>
 </main>
 
 <script>
@@ -360,6 +362,7 @@ else require_once __DIR__ . '/../../assets/layouts/manager/manager_sidebar.php';
     if ([].some.call(document.querySelectorAll('.dispatch-form select'), function (s) { return s.value; })) return;
     try {
        // active-incidents.php auto-refresh
+       if (document.querySelector('.modal-overlay.show')) return;
 var r = await fetch(location.href, { credentials: 'same-origin', cache: 'no-store',
                                      headers: { 'X-Requested-With': 'fetch' } });
         var doc = new DOMParser().parseFromString(await r.text(), 'text/html');

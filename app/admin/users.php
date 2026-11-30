@@ -100,7 +100,7 @@ logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'role_changed', 'suc
                         if ($active->fetchColumn()) {
                             $pdo->rollBack();
                             $postFlashType = 'error';
-                            $flash = 'This user is assigned to an active dispatch. Resolve or reassign it before archiving the account.';
+                            $flash = 'This user is assigned to an active dispatch. Complete or reassign it before archiving the account.';
                         } else {
                             $pdo->prepare("UPDATE users SET archived_at = NOW(), team_id = NULL WHERE id = ?")->execute([$userId]);
                             $pdo->prepare("UPDATE ptv_units SET responder_id = NULL WHERE responder_id = ?")->execute([$userId]);
@@ -262,8 +262,8 @@ $unreadAlerts = 0;
             <div class="field">
                 <label>Role</label>
                 <select name="role">
-                    <option value="user">Barangay Responder</option>
-                    <option value="manager">LDRRMO Manager</option>
+                    <option value="user">Responder</option>
+                    <option value="manager">Manager</option>
                     <option value="admin">LDRRMO Admin</option>
                 </select>
             </div>

@@ -147,11 +147,10 @@ $unreadAlerts = 0;
 
                     <label for="reason">Reason for Delay</label>
                     <select name="reason" id="reason" required>
-                        <option value="Road obstruction/traffic">Road obstruction/traffic</option>
-    <option value="Rush hour">Rush hour</option>
-    <option value="Weather/flooding">Heavy Rain</option>
-                        <option value="Other">Other</option>
-                    </select>
+  <option value="Road obstruction/traffic">Road obstruction/traffic</option>
+  <option value="Rush hour">Rush hour</option>
+  <option value="Weather/flooding">Weather/flooding</option>
+</select>
 
                     <label for="notes">Notes <span style="color:var(--light-grayish); font-weight:400;">(optional)</span></label>
                     <textarea name="notes" id="notes" placeholder="Any details that would help the dispatcher"></textarea>

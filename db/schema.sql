@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS clip_reports (
   geo_purok             VARCHAR(100) DEFAULT NULL,
   geo_address           VARCHAR(255) DEFAULT NULL,
   incident_type         VARCHAR(50)  NOT NULL,
+  patient_count         INT(11)      NOT NULL DEFAULT 1,
   severity              ENUM('Critical','High','Moderate','Low') DEFAULT NULL,
   problem_resources     VARCHAR(255) NOT NULL,            -- e.g. "Ambulance x1, Fire Truck x1"
   problem_notes         TEXT         DEFAULT NULL,

@@ -156,7 +156,7 @@ function mins($v) {
         </div>
         <div class="stat-card">
             <div class="stat-value"><?php echo (int)$stats['resolved']; ?></div>
-            <div class="stat-label">Resolved</div>
+            <div class="stat-label">Completed</div>
         </div>
         <div class="stat-card">
             <div class="stat-value"><?php echo hle(mins($stats['avg_response'])); ?></div>

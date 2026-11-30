@@ -61,7 +61,7 @@ try {
     <meta charset="UTF-8">
     <title>Incidents &amp; Units Map — HopeLine</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="../../assets/vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/app.css">
 </head>
 <body>
@@ -116,11 +116,9 @@ else require_once __DIR__ . '/../../assets/layouts/manager/manager_sidebar.php';
     </div>
 </div>
     
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="../../assets/vendor/leaflet/leaflet.js"></script>
 <script>
-    // Units data rendered server-side (PHP -> JSON). In production, replace the
-    // setInterval() simulation below with a Supabase Realtime subscription that
-    // pushes actual GPS updates instead of polling.
+    // Units data rendered server-side (PHP -> JSON).
     const unitsData = <?php echo json_encode($units, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
     const donePins = <?php echo json_encode($donePins, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 const BASE_URL = <?php echo json_encode(BASE_URL); ?>;
@@ -405,14 +403,7 @@ const delayAlert = u.delay_reason ? `<div class="unit-meta" style="color:var(--h
     renderList();
 
     // ---------- Live refresh simulation ----------
-    // Replace this block with a real Supabase Realtime channel subscription, e.g.:
-    //
-    // const channel = supabase.channel('ptv-locations')
-    //   .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ptv_units' },
-    //       payload => updateUnitFromPayload(payload.new))
-    //   .subscribe();
-    //
-    // For now this just refreshes elapsed-time labels and the "Updated" timestamp
+    // Refresh elapsed-time labels and the "Updated" timestamp.
     // every few seconds so the UI feels alive during demos.
     setInterval(() => {
         renderList();

@@ -112,22 +112,21 @@ if (!defined('ETA_ON_TIME_TOLERANCE_MIN')) {
 
 function etaStatus(?float $eta, ?float $ata): ?array {
     if ($eta === null || $ata === null) return null;
-    $variance = $ata - $eta;
-    if ($variance < -ETA_ON_TIME_TOLERANCE_MIN) {
-        return ['variance' => $variance, 'label' => 'Early', 'class' => 'eta-early'];
-    }
-    if ($variance > ETA_ON_TIME_TOLERANCE_MIN) {
-        return ['variance' => $variance, 'label' => 'Late', 'class' => 'eta-late'];
-    }
+    $variance = $eta - $ata;
+    if ($variance > ETA_ON_TIME_TOLERANCE_MIN) return ['variance' => $variance, 'label' => 'Early', 'class' => 'eta-early'];
+    if ($variance < -ETA_ON_TIME_TOLERANCE_MIN) return ['variance' => $variance, 'label' => 'Late', 'class' => 'eta-late'];
     return ['variance' => $variance, 'label' => 'On time', 'class' => 'eta-ontime'];
 }
+
 
 function liveEtaCompute(float $aLat, float $aLng, float $bLat, float $bLng): array {
     global $pdo;
     $minutes = null; $km = null; $method = 'estimate';
     $url = 'https://router.project-osrm.org/route/v1/driving/' . $aLng . ',' . $aLat . ';' . $bLng . ',' . $bLat . '?overview=false';
-    $ctx = stream_context_create(['http' => ['timeout' => 4, 'ignore_errors' => true]]);
-    $raw = @file_get_contents($url, false, $ctx);
+   $ctx = stream_context_create(['http' => ['timeout' => 6, 'ignore_errors' => true,
+    'header' => "User-Agent: HopeLine-LDRRMO/1.0 (your-real-email)\r\n"]]);
+$raw = @file_get_contents($url, false, $ctx);
+if (!$raw) error_log('OSRM live ETA failed: ' . (error_get_last()['message'] ?? 'no response'));
     $route = $raw ? json_decode($raw, true) : null;
     if (($route['code'] ?? '') === 'Ok' && isset($route['routes'][0]['duration'], $route['routes'][0]['distance'])) {
         $minutes = (float)$route['routes'][0]['duration'] / 60;
@@ -318,7 +317,6 @@ function renderHeader($title) {
         <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
         <!-- Google Fonts -->
         <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
-        <link rel="stylesheet" href="http://localhost/php-pdo/assets/css/style.css">
 
 
     </head>

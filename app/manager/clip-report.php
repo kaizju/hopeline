@@ -1,4 +1,3 @@
-<![CDATA[
 <?php
 session_start();
 
@@ -406,14 +405,13 @@ function findNearestBarangay(lat, lng) {
     return minDist <= 3 ? nearest : null;
 }
     // Approximate barangay centers for Manolo Fortich, Bukidnon.
-    // ⚠️ PLACEHOLDER COORDINATES — verify against LGU/LDRRMO GIS data
-    // before using this for real dispatch.
+    // OpenStreetMap-mapped locality points used as approximate centers.
     const barangayCoords = {
-    'Kihare':           { lat: 8.359970, lng: 124.865290 },
+    'Kihare':           { lat: 8.360020, lng: 124.865450 },
     'Lower Kalanawan':  { lat: 8.3720, lng: 124.8680 },
     'Lower Pol-ton':    { lat: 8.374958, lng: 124.865291 },
-    'Lower Sosohon':    { lat: 8.376105, lng: 124.874424 },
-    'Mangima':          { lat: 8.376699, lng: 124.881113 },
+    'Lower Sosohon':    { lat: 8.376390, lng: 124.874120 },
+    'Mangima':          { lat: 8.376900, lng: 124.880950 },
     'Saint Joseph':     { lat: 8.365037, lng: 124.867884 },
     'Upper Kalanawan':  { lat: 8.371148, lng: 124.856005 },
     'Upper Pol-ton':    { lat: 8.371392, lng: 124.865464 },
@@ -775,5 +773,3 @@ if (sv) sv.checked = true;
 
 </body>
 </html>
-
-]]>

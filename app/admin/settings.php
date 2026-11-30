@@ -76,7 +76,7 @@ $unreadAlerts = 0;
     <form method="POST">
         <div class="card">
             <h2>ETA Prediction</h2>
-            <div class="desc">Used in the formula: ETA = (Distance ÷ Average Speed) + Delays</div>
+            <div class="desc">Used by the live-ETA straight-line estimate.</div>
             <label for="default_avg_speed_kmh">Default Average Speed</label>
             <div class="input-with-suffix">
                 <input type="number" step="0.1" name="default_avg_speed_kmh" id="default_avg_speed_kmh" value="<?php echo htmlspecialchars($rows['default_avg_speed_kmh']); ?>">
@@ -92,13 +92,6 @@ $unreadAlerts = 0;
                 <input type="number" step="1" name="delay_threshold_minutes" id="delay_threshold_minutes" value="<?php echo htmlspecialchars($rows['delay_threshold_minutes']); ?>">
                 <span class="suffix">minutes</span>
             </div>
-        </div>
-
-        <div class="card">
-            <h2>Barangay List</h2>
-            <div class="desc">One barangay per line — populates the dropdown on the Manager's CLIP Report form.</div>
-            <label for="barangay_list">Barangays</label>
-            <textarea name="barangay_list" id="barangay_list"><?php echo htmlspecialchars($rows['barangay_list']); ?></textarea>
         </div>
 
         <button type="submit" class="btn-save">Save Settings</button>

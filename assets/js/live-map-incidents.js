@@ -37,7 +37,7 @@
         return img(i) +'<div class="popup-title">' + esc(i.incident_type) + ' <span style="color:' + (SEV[i.severity] || '#888') + '">● ' + esc(i.severity) + '</span></div>' +
             row('Ref', i.clip_ref) + row('Status', st) +
             row('Caller', i.caller_name + (i.caller_contact ? ' (' + i.caller_contact + ')' : '')) +
-            row('Location', [i.sitio_purok, i.barangay].filter(Boolean).join(', ')) +
+            row('Purok', i.barangay) +
             row('Landmark', i.landmark) + row('Needs', i.problem_resources) + row('Notes', i.problem_notes) +
             row('Unit', i.unit_name) + row('Reported', fmt(i.created_at)) +
             (i.departed_at ? row('Departed', fmt(i.departed_at)) : '') +

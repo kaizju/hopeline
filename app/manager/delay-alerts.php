@@ -180,14 +180,11 @@ else require_once __DIR__ . '/../../assets/layouts/manager/manager_sidebar.php';
             </div>
             <div class="field">
                 <label for="reason">Reason</label>
-                    <select name="reason" id="reason" required>
-                        <option value="Road obstruction/traffic">Road obstruction/traffic</option>
-    <option value="Rush hour">Rush hour</option>
-    <option value="Weather/flooding">Heavy Rain</option>
-                        <option value="Other">Other</option>
-                    </select>
-                    <option value="Other">Other</option>
-                </select>
+                  <select name="reason" id="reason" required>
+  <option value="Road obstruction/traffic">Road obstruction/traffic</option>
+  <option value="Rush hour">Rush hour</option>
+  <option value="Weather/flooding">Weather/flooding</option>
+</select>
             </div>
             <div class="field">
                 <label for="notes">Notes</label>

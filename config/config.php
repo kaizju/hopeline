@@ -25,6 +25,9 @@ $dbname = getenv('HOPELINE_DB_NAME') !== false ? getenv('HOPELINE_DB_NAME') : $d
 $username = getenv('HOPELINE_DB_USER') !== false ? getenv('HOPELINE_DB_USER') : $username;
 $password = getenv('HOPELINE_DB_PASSWORD') !== false ? getenv('HOPELINE_DB_PASSWORD') : $password;
 $baseUrl = getenv('HOPELINE_BASE_URL') !== false ? getenv('HOPELINE_BASE_URL') : $baseUrl;
+$openWeatherApiKey = getenv('OPENWEATHER_API_KEY');
+if ($openWeatherApiKey !== false && !defined('OPENWEATHER_API_KEY')) { define('OPENWEATHER_API_KEY', $openWeatherApiKey); }
+elseif (!defined('OPENWEATHER_API_KEY')) { define('OPENWEATHER_API_KEY', ''); }
 define('ARRIVE_GEOFENCE_M', 300);
 define('BASE_URL', rtrim($baseUrl, '/'));
 

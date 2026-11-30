@@ -1,6 +1,4 @@
 <?php
-ini_set('display_errors', '1');
-error_reporting(E_ALL);
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
 requireRole('admin');
@@ -62,6 +60,7 @@ fputcsv($out, ['CLIP Ref','Date Reported','Caller','Contact','Barangay','Receive
 
 $base = rtrim(BASE_URL, '/') . '/';
 foreach ($rows as $r) {
+    $r = fillGeo($pdo, $r);
     fputcsv($out, array_map('csvSafe', [
         $r['clip_ref'], $r['created_at'], $r['caller_name'], $r['caller_contact'], $r['barangay'], $r['report_source'], $r['landmark'],
         $r['incident_type'], $r['patient_count'], $r['severity'],statusLabel($r['status']), $r['problem_resources'], $r['unit_name'], $r['plate_no'],

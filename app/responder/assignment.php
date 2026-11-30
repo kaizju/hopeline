@@ -1097,6 +1097,7 @@ var df = $('departForm');
 if (df) df.addEventListener('submit', function () {
     var f = myPos || (window.HopeGPS && window.HopeGPS.getLast && window.HopeGPS.getLast());
     if (f) { df.elements.client_lat.value = f.lat; df.elements.client_lng.value = f.lng; }
+    if (!f && !confirm('GPS is not ready. ETA will use the last saved position. Depart anyway?')) { e.preventDefault(); return; }
 });
 var sr = document.querySelector('.site-report');
 if (sr) sr.addEventListener('submit', function (event) {
@@ -1138,6 +1139,7 @@ function renderHospitals(list) {
     });
 }
 var HOSPITALS = [
+    // Camp Philips Memorial Hospital and Bukidnon Provincial Hospital (paper, p. 7).
     { name: 'Camp Philips Memorial Hospital', lat: 8.325902, lng: 124.817519 },
     { name: 'Bukidnon Provincial Hospital',   lat: 8.384815, lng: 124.839063 }
 ];

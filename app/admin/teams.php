@@ -86,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($active->fetchColumn()) {
                     $pdo->rollBack();
                     $postFlashType = 'error';
-                    $flash = 'This team has an active dispatch. Resolve or reassign it before archiving the team.';
+                    $flash = 'This team has an active dispatch. Complete or reassign it before archiving the team.';
                 } else {
                     $pdo->prepare("UPDATE teams SET archived_at = NOW(), leader_id = NULL WHERE id = ?")->execute([$id]);
                     $pdo->prepare("UPDATE users SET team_id = NULL WHERE team_id = ?")->execute([$id]);

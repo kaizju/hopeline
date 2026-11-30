@@ -28,7 +28,7 @@ session_write_close();
 try {
     $incidents = $pdo->query("
         SELECT c.id, c.clip_ref, c.caller_name, c.caller_contact,
-               c.barangay, c.sitio_purok, c.landmark,
+               c.barangay, c.landmark,
                c.latitude, c.longitude, c.status, c.severity,
                c.incident_type, c.problem_resources, c.problem_notes, c.created_at,
                d.status AS dispatch_status, d.departed_at, d.arrived_at,

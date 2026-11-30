@@ -54,10 +54,21 @@ $liveEtaAccuracy = $pdo->query("SELECT AVG(ABS(TIMESTAMPDIFF(SECOND, departed_at
         AVG(TIMESTAMPDIFF(SECOND, departed_at, arrived_at) / 60 - live_eta_minutes) AS avg_bias,
         AVG(CASE WHEN ABS(TIMESTAMPDIFF(SECOND, departed_at, arrived_at) / 60 - live_eta_minutes) <= " . ETA_ON_TIME_TOLERANCE_MIN . " THEN 100.0 ELSE 0.0 END) AS pct_on_time,
         COUNT(*) AS sample_size
-    FROM dispatch
-    WHERE live_eta_minutes IS NOT NULL AND arrived_at IS NOT NULL AND departed_at IS NOT NULL")->fetch(PDO::FETCH_ASSOC);
+        FROM dispatch
+        WHERE live_eta_minutes IS NOT NULL AND arrived_at IS NOT NULL AND departed_at IS NOT NULL
+            AND id IN ($perIncident)
+            AND clip_report_id IN (SELECT id FROM clip_reports WHERE status <> 'cancelled')")->fetch(PDO::FETCH_ASSOC);
 
+            $liveBySource = $pdo->query("SELECT live_eta_source src, live_eta_method method, COUNT(*) n,
+  AVG(ABS(live_eta_minutes - TIMESTAMPDIFF(SECOND, departed_at, arrived_at)/60)) mae
+  FROM dispatch WHERE live_eta_minutes IS NOT NULL AND arrived_at IS NOT NULL AND departed_at IS NOT NULL
+  AND id IN ($perIncident) AND clip_report_id IN (SELECT id FROM clip_reports WHERE status<>'cancelled')
+  GROUP BY live_eta_source, live_eta_method")->fetchAll(PDO::FETCH_ASSOC);
 // ---- Vehicle Utilization: how much each PTV unit is actually being used ----
+$hotPts = $pdo->query("SELECT latitude, longitude FROM clip_reports WHERE incident_type='Vehicular Accident'
+  AND status<>'cancelled' AND archived_at IS NULL AND latitude IS NOT NULL")->fetchAll(PDO::FETCH_ASSOC);
+$hotByPurok = $pdo->query("SELECT barangay purok, COUNT(*) total FROM clip_reports WHERE incident_type='Vehicular Accident'
+  AND status<>'cancelled' AND archived_at IS NULL GROUP BY barangay ORDER BY total DESC")->fetchAll(PDO::FETCH_ASSOC);
 $vehicleUsage = $pdo->query("
     SELECT
         u.id,
@@ -100,12 +111,12 @@ function fmtHours($seconds) {
 <title>Analytics & Reports — HopeLine</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/css/app.css">
+<link rel="stylesheet" href="<?php echo BASE_URL; ?>/assets/vendor/leaflet/leaflet.css">
 
 </head>
 <body>
 
 <?php require_once __DIR__ . '/../../assets/layouts/admin/admin_sidebar.php'; ?>
-
 <main class="main">
     <div class="page-head">
         <div style="margin-bottom:16px;"><?php echo exportPeriodForm(BASE_URL . '/app/admin/export-analytics.php'); ?></div>
@@ -128,7 +139,7 @@ function fmtHours($seconds) {
         </div>
         <div class="stat-card">
             <div class="stat-value"><?php echo isset($etaAccuracy['avg_bias']) && $etaAccuracy['avg_bias'] !== null ? sprintf('%+.1f min', $etaAccuracy['avg_bias']) : '—'; ?></div>
-            <div class="stat-label"><?php echo isset($etaAccuracy['avg_bias']) && $etaAccuracy['avg_bias'] !== null ? ($etaAccuracy['avg_bias'] >= 0 ? 'Underestimates' : 'Overestimates') : 'Avg Bias'; ?></div>
+            <div class="stat-label"><?php echo isset($etaAccuracy['avg_bias']) && $etaAccuracy['avg_bias'] !== null ? ($etaAccuracy['avg_bias'] >= 0 ? 'Overestimates' : 'Underestimates') : 'Avg Bias'; ?></div>
         </div>
         <div class="stat-card">
             <div class="stat-value"><?php echo isset($etaAccuracy['pct_on_time']) && $etaAccuracy['pct_on_time'] !== null ? round($etaAccuracy['pct_on_time'], 1) . '%' : '—'; ?></div>
@@ -140,7 +151,7 @@ function fmtHours($seconds) {
         </div>
         <div class="stat-card">
             <div class="stat-value"><?php echo isset($liveEtaAccuracy['avg_bias']) && $liveEtaAccuracy['avg_bias'] !== null ? sprintf('%+.1f min', $liveEtaAccuracy['avg_bias']) : '—'; ?></div>
-            <div class="stat-label"><?php echo isset($liveEtaAccuracy['avg_bias']) && $liveEtaAccuracy['avg_bias'] !== null ? ($liveEtaAccuracy['avg_bias'] >= 0 ? 'Live ETA Underestimates' : 'Live ETA Overestimates') : 'Live ETA Avg Bias'; ?></div>
+            <div class="stat-label"><?php echo isset($liveEtaAccuracy['avg_bias']) && $liveEtaAccuracy['avg_bias'] !== null ? ($liveEtaAccuracy['avg_bias'] >= 0 ? 'Live ETA Overestimates' : 'Live ETA Underestimates') : 'Live ETA Avg Bias'; ?></div>
         </div>
         <div class="stat-card">
             <div class="stat-value"><?php echo isset($liveEtaAccuracy['pct_on_time']) && $liveEtaAccuracy['pct_on_time'] !== null ? round($liveEtaAccuracy['pct_on_time'], 1) . '%' : '—'; ?></div>
@@ -157,7 +168,7 @@ function fmtHours($seconds) {
             <div class="card">
                 <h2>Response Time by Purok (slowest first)</h2>
                 <?php if (empty($byBarangay)): ?>
-                    <div class="empty-mini">Not enough resolved data yet.</div>
+                    <div class="empty-mini">Not enough completed data yet.</div>
                 <?php else:
                     $maxResp = max(array_column($byBarangay, 'avg_response'));
                     foreach ($byBarangay as $b):
@@ -215,6 +226,9 @@ function fmtHours($seconds) {
 
     <!-- ================= Vehicle Utilization ================= -->
     <div class="card">
+        <div class="card"><h2>Vehicular Incident Hotspots</h2>
+<div id="hotMap" style="height:360px;border-radius:10px;"></div>
+<?php foreach ($hotByPurok as $h): ?><div class="bar-row"><div class="bar-label"><span><?php echo htmlspecialchars($h['purok']); ?></span><span class="n"><?php echo (int)$h['total']; ?></span></div></div><?php endforeach; ?></div>
         <div class="card-header">
             <h2>Vehicle Utilization</h2>
             <a href="<?php echo BASE_URL; ?>/app/admin/units.php">Manage units →</a>
@@ -264,5 +278,12 @@ function fmtHours($seconds) {
     </div>
 </main>
 
+<script src="<?php echo BASE_URL; ?>/assets/vendor/leaflet/leaflet.js"></script>
+<script>(function(){var pts=<?php echo json_encode($hotPts, JSON_HEX_TAG|JSON_HEX_AMP); ?>;
+var m=L.map('hotMap').setView([8.3736,124.8694],14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors',maxZoom:19}).addTo(m);
+var b=[];pts.forEach(function(p){var ll=[+p.latitude,+p.longitude];b.push(ll);
+L.circle(ll,{radius:120,weight:0,fillColor:'#b02029',fillOpacity:.22}).addTo(m);});
+if(b.length)m.fitBounds(b,{padding:[30,30],maxZoom:16});})();</script>
 </body>
 </html>

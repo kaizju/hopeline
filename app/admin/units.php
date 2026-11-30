@@ -109,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($active->fetchColumn() > 0) {
         $pdo->rollBack();
         $postFlashType = 'error';
-        $flash = "Can't archive — this unit has an active dispatch. Resolve or reassign it first.";
+        $flash = "Can't archive — this unit has an active dispatch. Complete or reassign it first.";
     } else {
         $pdo->prepare("UPDATE ptv_units SET archived_at = NOW(), responder_id = NULL, status = 'Offline' WHERE id = ?")->execute([$unitId]);
         $pdo->commit();
