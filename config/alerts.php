@@ -1,5 +1,36 @@
 <?php
 
+function recordIncidentAlert(PDO $pdo, int $clipReportId, ?int $dispatchId, string $eventType, string $title, string $actionDetail = '', ?int $actorId = null): void {
+    $contextQuery = $pdo->prepare("SELECT c.clip_ref, c.incident_type, c.caller_name, c.barangay, c.severity,
+            c.problem_notes, c.problem_resources, c.landmark, u.unit_name, t.name AS team_name
+        FROM clip_reports c
+        LEFT JOIN dispatch d ON d.id = ? AND d.clip_report_id = c.id
+        LEFT JOIN ptv_units u ON u.id = d.unit_id
+        LEFT JOIN teams t ON t.id = d.team_id
+        WHERE c.id = ?");
+    $contextQuery->execute([$dispatchId, $clipReportId]);
+    $context = $contextQuery->fetch(PDO::FETCH_ASSOC);
+    if (!$context) return;
+
+    $description = [];
+    if ($actionDetail !== '') $description[] = 'Action: ' . $actionDetail;
+    $description[] = 'CLIP: ' . $context['clip_ref'];
+    $description[] = 'Incident: ' . $context['incident_type'];
+    $description[] = 'Caller: ' . ($context['caller_name'] ?: 'Not provided');
+    $description[] = 'Purok: ' . ($context['barangay'] ?: 'Not provided');
+    $description[] = 'Severity: ' . ($context['severity'] ?: 'Not provided');
+    $description[] = 'Report description: ' . ($context['problem_notes'] ?: 'No additional details recorded.');
+    $description[] = 'Resources requested: ' . ($context['problem_resources'] ?: 'Not specified');
+    if ($context['landmark']) $description[] = 'Landmark: ' . $context['landmark'];
+    if ($context['unit_name']) $description[] = 'Vehicle: ' . $context['unit_name'];
+    if ($context['team_name']) $description[] = 'Team: ' . $context['team_name'];
+
+    $insert = $pdo->prepare("INSERT INTO incident_alert_events
+        (clip_report_id, dispatch_id, event_type, title, description, created_by)
+        VALUES (?, ?, ?, ?, ?, ?)");
+    $insert->execute([$clipReportId, $dispatchId, $eventType, $title, implode("\n", $description), $actorId]);
+}
+
 function getAlerts(PDO $pdo, string $role, int $userId): array {
     if (!in_array($role, ['admin', 'manager'], true)) return [];
 
@@ -121,6 +152,36 @@ function getAlerts(PDO $pdo, string $role, int $userId): array {
             'mins' => (int)$row['mins'],
             'link' => $prefix . '/active-incidents.php',
             'is_read' => false,
+        ];
+    }
+
+    $eventQuery = $pdo->query("SELECT e.id, e.title, e.description, e.created_at, e.event_type,
+            c.clip_ref, c.incident_type, c.barangay, c.severity, c.status, u.unit_name
+        FROM incident_alert_events e
+        JOIN clip_reports c ON c.id = e.clip_report_id
+        LEFT JOIN dispatch d ON d.id = e.dispatch_id
+        LEFT JOIN ptv_units u ON u.id = d.unit_id
+        ORDER BY e.created_at DESC, e.id DESC");
+    foreach ($eventQuery->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $meta = $row['clip_ref'] . ' | ' . $row['incident_type'] . ' | ' . $row['barangay'];
+        if ($row['unit_name']) $meta .= ' | ' . $row['unit_name'];
+        $alerts[] = [
+            'key' => 'incident-event:' . (int)$row['id'],
+            'type' => 'activity',
+            'title' => $row['title'],
+            'meta' => $meta,
+            'notes' => '',
+            'description' => $row['description'],
+            'severity' => $row['severity'] ?: 'Moderate',
+            'time' => $row['created_at'],
+            'mins' => null,
+            'link' => $role === 'admin'
+                ? '/app/admin/incidents.php?q=' . urlencode($row['clip_ref'])
+                : $prefix . (in_array($row['status'], ['resolved', 'cancelled'], true)
+                    ? '/incident-history.php'
+                    : '/active-incidents.php'),
+            'is_read' => false,
+            'event_type' => $row['event_type'],
         ];
     }
 

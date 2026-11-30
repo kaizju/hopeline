@@ -3,6 +3,7 @@ session_start();
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/closeout.php';
+require_once __DIR__ . '/../../config/alerts.php';
 
 requireRole('admin');
 
@@ -27,6 +28,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flash = 'Only pending or dispatched incidents can be cancelled.';
         } else {
             $act = "('assigned','en_route','on_site','returning')";
+            $dispatchQuery = $pdo->prepare("SELECT id FROM dispatch WHERE clip_report_id = ? AND status IN $act FOR UPDATE");
+            $dispatchQuery->execute([$id]);
+            $cancelledDispatchIds = array_map('intval', $dispatchQuery->fetchAll(PDO::FETCH_COLUMN));
             // release vehicles BEFORE the dispatch rows stop counting as active
             $pdo->prepare("UPDATE ptv_units u JOIN dispatch d ON d.unit_id = u.id
                            SET u.status = 'Available', u.current_lat = ?, u.current_lng = ?
@@ -34,6 +38,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute([PTV_BASE_LAT, PTV_BASE_LNG, $id]);
             $pdo->prepare("UPDATE dispatch SET status = 'cancelled' WHERE clip_report_id = ? AND status IN $act")->execute([$id]);
             $pdo->prepare("UPDATE clip_reports SET status = 'cancelled' WHERE id = ?")->execute([$id]);
+            if ($cancelledDispatchIds) {
+                foreach ($cancelledDispatchIds as $cancelledDispatchId) {
+                    recordIncidentAlert($pdo, $id, $cancelledDispatchId, 'incident_cancelled', 'Incident cancelled', 'The incident was cancelled and its assigned vehicle was released.', (int)currentUserId());
+                }
+            } else {
+                recordIncidentAlert($pdo, $id, null, 'incident_cancelled', 'Incident cancelled', 'The incident was cancelled.', (int)currentUserId());
+            }
             $pdo->commit();
             if (function_exists('logActivity')) logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'incident_cancelled', 'success');
             $flash = 'Incident cancelled and its vehicles released.';

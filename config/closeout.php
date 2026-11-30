@@ -1,7 +1,9 @@
 <?php
+require_once __DIR__ . '/alerts.php';
+
 /** Saves case details. Only allowed once the responder has arrived on scene. */
 function saveCloseout(PDO $pdo, int $dispatchId): string {
-    $chk = $pdo->prepare("SELECT arrived_at FROM dispatch WHERE id = ?");
+    $chk = $pdo->prepare("SELECT clip_report_id, arrived_at FROM dispatch WHERE id = ?");
     $chk->execute([$dispatchId]);
     $row = $chk->fetch(PDO::FETCH_ASSOC);
     if (!$row || empty($row['arrived_at'])) {
@@ -40,7 +42,19 @@ if (!empty($_FILES['incident_photo']['name']) && $_FILES['incident_photo']['erro
     $params = [$patientName, $ageGroup, $sex, $victimCount, $vitalSigns, $alcohol, $remarks, $details];
     if ($photoPath) $params[] = $photoPath;
     $params[] = $dispatchId;
+    $pdo->beginTransaction();
     $pdo->prepare($sql)->execute($params);
+    $hasPhoto = (bool)$photoPath;
+    recordIncidentAlert(
+        $pdo,
+        (int)$row['clip_report_id'],
+        $dispatchId,
+        $hasPhoto ? 'incident_photo_added' : 'closeout_saved',
+        $hasPhoto ? 'Incident photo and case details saved' : 'Case details updated',
+        $details !== '' ? $details : 'Case closeout information was updated.',
+        isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+    );
+    $pdo->commit();
 
     if (function_exists('logActivity')) {
         logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'incident_closeout_saved', 'success');

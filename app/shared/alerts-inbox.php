@@ -70,7 +70,7 @@ try {
     $loadError = 'Alerts could not be loaded. Refresh the page or contact an administrator.';
 }
 
-$counts = ['delay' => 0, 'overdue' => 0, 'gps' => 0, 'unassigned' => 0, 'logins' => 0];
+$counts = ['delay' => 0, 'overdue' => 0, 'gps' => 0, 'unassigned' => 0, 'logins' => 0, 'activity' => 0];
 $unreadCount = 0;
 $readCount = 0;
 foreach ($alerts as $alert) {
@@ -89,6 +89,7 @@ $typeLabels = [
     'gps' => 'GPS silent',
     'unassigned' => 'Unassigned',
     'logins' => 'Failed logins',
+    'activity' => 'Incident activity',
 ];
 $sidebar = $isAdminAlerts
     ? __DIR__ . '/../../assets/layouts/admin/admin_sidebar.php'
@@ -177,6 +178,7 @@ $sidebar = $isAdminAlerts
                             <div><strong>Severity:</strong> <?php echo $escape($alert['severity']); ?></div>
                             <div><strong>Time:</strong> <?php echo $alert['time'] ? $escape(date('M j, Y H:i', strtotime($alert['time']))) : 'No location received'; ?></div>
                             <?php if ($alert['mins'] !== null): ?><div><strong>Age:</strong> <?php echo (int)$alert['mins']; ?> min</div><?php endif; ?>
+                            <?php if (($alert['description'] ?? '') !== ''): ?><div><strong>Description:</strong><br><?php echo nl2br($escape($alert['description'])); ?></div><?php endif; ?>
                             <?php if ($alert['is_manual'] ?? false): ?><div>Manually reported delay</div><?php endif; ?>
                             <?php if ($alert['notes'] !== ''): ?><div><?php echo nl2br($escape($alert['notes'])); ?></div><?php endif; ?>
                             <a class="inbox-detail-link" href="<?php echo $escape(BASE_URL . $alert['link']); ?>">Open related page</a>

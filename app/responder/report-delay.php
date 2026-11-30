@@ -2,6 +2,7 @@
 session_start();
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
+require_once __DIR__ . '/../../config/alerts.php';
 
 requireRole('user');
 
@@ -35,13 +36,17 @@ if ($unit && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $postFlashType = 'error';
         $flash = 'Invalid delay reason.';
     } else {
-        $u = $pdo->prepare("SELECT unit_id FROM dispatch WHERE id = ? AND team_id = ?");
+        $u = $pdo->prepare("SELECT unit_id, clip_report_id FROM dispatch WHERE id = ? AND team_id = ?");
         $u->execute([$dispatchId, $myTeamId]);
-        $unitId = (int)$u->fetchColumn();
+        $dispatch = $u->fetch(PDO::FETCH_ASSOC);
+        $unitId = (int)($dispatch['unit_id'] ?? 0);
 
         if ($unitId) {
+            $pdo->beginTransaction();
             $stmt = $pdo->prepare("INSERT INTO delay_logs (dispatch_id, unit_id, reason, notes, logged_by, is_manual) VALUES (?, ?, ?, ?, ?, 0)");
             $stmt->execute([$dispatchId, $unitId, $reason, $notes, $_SESSION['user_id']]);
+            recordIncidentAlert($pdo, (int)$dispatch['clip_report_id'], $dispatchId, 'delay_reported', 'Vehicle delay reported', trim($reason . ($notes !== '' ? ': ' . $notes : '')), (int)$_SESSION['user_id']);
+            $pdo->commit();
             if (function_exists('logActivity')) {
                 logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'delay_reported', 'success');
             }
@@ -63,6 +68,7 @@ if ($unit && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $flash = 'This delay was already cleared or no longer belongs to your team.';
         }
     } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('HopeLine responder delay action failed: ' . $e->getMessage());
         $postFlashType = 'error';
         $flash = 'Delay action failed. Refresh the page and try again.';

@@ -10,6 +10,7 @@ function parseNeeds($s) {
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
 require_once __DIR__ . '/../../config/closeout.php';
+require_once __DIR__ . '/../../config/alerts.php';
 requireLogin();
 if (($_SESSION['role'] ?? '') === 'user') redirect('/app/responder/dashboard.php');
 requireRole(['admin', 'manager']);
@@ -66,7 +67,7 @@ $teamName = $team['name'] ?? ''; $leaderId = (int)($team['leader_id'] ?? 0);
         $postFlashType = 'error';
         $msg = $teamName . ' is already on another dispatch.';
     } else {
-        $picked = []; $missing = [];
+        $picked = []; $missing = []; $createdDispatchIds = [];
         foreach ($needs as $type => $qty) {
             $q = $pdo->prepare("SELECT id FROM ptv_units
                                 WHERE vehicle_type = ? AND status = 'Available' AND archived_at IS NULL
@@ -87,9 +88,13 @@ $q->execute([$type, $leaderId]);
             $upd = $pdo->prepare("UPDATE ptv_units SET status='Assigned' WHERE id=?");
             foreach ($picked as $uid) {
                 $ins->execute([$clipId, $uid, $teamId, currentUserId(), $clipId]);
+                $createdDispatchIds[] = (int)$pdo->lastInsertId();
                 $upd->execute([$uid]);
             }
             $pdo->prepare("UPDATE clip_reports SET status='dispatched' WHERE id=?")->execute([$clipId]);
+            foreach ($createdDispatchIds as $createdDispatchId) {
+                recordIncidentAlert($pdo, $clipId, $createdDispatchId, 'unit_dispatched', 'Response unit dispatched', $teamName . ' dispatched to the incident.', (int)currentUserId());
+            }
             $pdo->commit();
 
             if (function_exists('logActivity')) {
@@ -120,6 +125,7 @@ $q->execute([$type, $leaderId]);
                 foreach ($active as $d) {
                     $pdo->prepare("UPDATE dispatch SET status='returning', resolved_at=NOW() WHERE id=?")->execute([$d['id']]);
                     $pdo->prepare("UPDATE ptv_units SET status='Returning' WHERE id=?")->execute([$d['unit_id']]);
+                    recordIncidentAlert($pdo, $clipId, (int)$d['id'], 'incident_completed', 'Incident marked completed', 'The unit is returning to the command center.', (int)currentUserId());
                 }
                 $pdo->commit();
                 $msg = 'Incident marked as completed. Unit is now returning to command center.';
@@ -144,6 +150,9 @@ $q->execute([$type, $leaderId]);
                 $msg = 'Only pending or dispatched incidents can be cancelled.';
             } else {
                 $act = "('assigned','en_route','on_site','returning')";
+                $dispatchQuery = $pdo->prepare("SELECT id FROM dispatch WHERE clip_report_id = ? AND status IN $act FOR UPDATE");
+                $dispatchQuery->execute([$clipId]);
+                $cancelledDispatchIds = array_map('intval', $dispatchQuery->fetchAll(PDO::FETCH_COLUMN));
                 // release vehicles BEFORE the dispatch rows stop counting as active
                 $pdo->prepare("UPDATE ptv_units u JOIN dispatch d ON d.unit_id = u.id
                                SET u.status = 'Available', u.current_lat = ?, u.current_lng = ?
@@ -151,6 +160,13 @@ $q->execute([$type, $leaderId]);
                     ->execute([PTV_BASE_LAT, PTV_BASE_LNG, $clipId]);
                 $pdo->prepare("UPDATE dispatch SET status = 'cancelled' WHERE clip_report_id = ? AND status IN $act")->execute([$clipId]);
                 $pdo->prepare("UPDATE clip_reports SET status = 'cancelled' WHERE id = ?")->execute([$clipId]);
+                if ($cancelledDispatchIds) {
+                    foreach ($cancelledDispatchIds as $cancelledDispatchId) {
+                        recordIncidentAlert($pdo, $clipId, $cancelledDispatchId, 'incident_cancelled', 'Incident cancelled', 'The incident was cancelled and its assigned vehicle was released.', (int)currentUserId());
+                    }
+                } else {
+                    recordIncidentAlert($pdo, $clipId, null, 'incident_cancelled', 'Incident cancelled', 'The incident was cancelled.', (int)currentUserId());
+                }
                 $pdo->commit();
                 if (function_exists('logActivity')) logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'incident_cancelled', 'success');
                 $msg = 'Incident cancelled and its vehicles released.';

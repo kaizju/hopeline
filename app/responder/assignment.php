@@ -2,6 +2,7 @@
 session_start();
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
+require_once __DIR__ . '/../../config/alerts.php';
 
 requireRole('user');
 
@@ -45,6 +46,9 @@ if ($unit && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $delayRow = $check->fetchColumn();
             if ($delayRow) {
                 $pdo->prepare("UPDATE delay_logs SET resolved_at=NOW() WHERE id=? AND resolved_at IS NULL")->execute([$delayRow]);
+                $clipQuery = $pdo->prepare('SELECT clip_report_id FROM dispatch WHERE id = ?');
+                $clipQuery->execute([$dispatchId]);
+                recordIncidentAlert($pdo, (int)$clipQuery->fetchColumn(), $dispatchId, 'delay_cleared', 'Reported delay cleared', 'The responder cleared the reported delay.', (int)$_SESSION['user_id']);
                 $pdo->commit();
                 $flash = 'Delay cleared — you are moving again.';
             } else {
@@ -144,6 +148,16 @@ if ($unit && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("UPDATE ptv_units SET status = ? WHERE id IN ($inU)")
                 ->execute(array_merge([$map['unit']], $units));
         }
+        $event = [
+            'depart' => ['unit_departed', 'Unit en route to incident', 'The responder marked the unit en route.'],
+            'arrive' => ['unit_arrived', 'Unit arrived at incident', 'The responder marked the unit on scene.'],
+            'return_to_base' => ['unit_returned', 'Unit returned to command center', 'The unit returned and is available again.'],
+        ][$action];
+        foreach ($ids as $dispatchRowId) {
+            $clipQuery = $pdo->prepare('SELECT clip_report_id FROM dispatch WHERE id = ?');
+            $clipQuery->execute([$dispatchRowId]);
+            recordIncidentAlert($pdo, (int)$clipQuery->fetchColumn(), (int)$dispatchRowId, $event[0], $event[1], $event[2], (int)$_SESSION['user_id']);
+        }
         $pdo->commit();
 
         if ($action === 'return_to_base' && function_exists('logActivity')) {
@@ -192,7 +206,21 @@ if (!$photoPath && !$had->fetchColumn()) {
     $postFlashType = 'error';
     $flash = 'A site photo is required.' . $why;
 } else {
+    $pdo->beginTransaction();
     $pdo->prepare($sql)->execute($params);
+    $clipQuery = $pdo->prepare('SELECT clip_report_id FROM dispatch WHERE id = ?');
+    $clipQuery->execute([$dispatchId]);
+    $hasPhoto = (bool)$photoPath;
+    recordIncidentAlert(
+        $pdo,
+        (int)$clipQuery->fetchColumn(),
+        $dispatchId,
+        $hasPhoto ? 'incident_photo_added' : 'site_report_saved',
+        $hasPhoto ? 'Incident photo added' : 'Site report updated',
+        $details !== null && $details !== '' ? $details : ($hasPhoto ? 'The responder added an incident photo.' : 'The responder updated the site report.'),
+        (int)$_SESSION['user_id']
+    );
+    $pdo->commit();
     $flash = ($gps || !$photoPath) ? 'Site report saved.' : 'Photo saved, but no GPS location was found.';
 }
         }
@@ -213,6 +241,7 @@ if (!$photoPath && !$had->fetchColumn()) {
     } elseif ($action === 'choose_minor') {
         $pdo->prepare("UPDATE dispatch SET site_outcome='minor', outcome_at=COALESCE(outcome_at,NOW()),
             hospital_name=NULL, hospital_lat=NULL, hospital_lng=NULL, hospital_arrived_at=NULL, hospital_accepted_at=NULL WHERE id=?")->execute([$dispatchId]);
+        recordIncidentAlert($pdo, (int)$row['clip_report_id'], $dispatchId, 'minor_outcome', 'Minor case recorded', 'The responder recorded a minor case treated on site.', (int)$_SESSION['user_id']);
         $flash = 'Logged: minor case, bandage only.';
 
     } elseif ($action === 'choose_hospital') {
@@ -225,6 +254,7 @@ if (!$photoPath && !$had->fetchColumn()) {
             $pdo->prepare("UPDATE dispatch SET site_outcome='hospital', outcome_at=COALESCE(outcome_at,NOW()),
                 hospital_name=?, hospital_lat=?, hospital_lng=?, hospital_arrived_at=NULL, hospital_accepted_at=NULL WHERE id=?")
                 ->execute([$name, (float)$hl, (float)$hg, $dispatchId]);
+            recordIncidentAlert($pdo, (int)$row['clip_report_id'], $dispatchId, 'hospital_selected', 'Hospital selected', 'The responder is transporting the patient to ' . $name . '.', (int)$_SESSION['user_id']);
             $flash = 'Routing to ' . $name . '.';
         }
 
@@ -237,11 +267,13 @@ if (!$photoPath && !$had->fetchColumn()) {
             $pdo->prepare("UPDATE dispatch SET declined_hospitals=?, hospital_name=NULL, hospital_lat=NULL,
                 hospital_lng=NULL, hospital_arrived_at=NULL, hospital_accepted_at=NULL WHERE id=?")
                 ->execute([json_encode(array_values(array_unique($list))), $dispatchId]);
+            recordIncidentAlert($pdo, (int)$row['clip_report_id'], $dispatchId, 'hospital_declined', 'Hospital declined patient', 'The selected hospital declined the patient; another hospital will be selected.', (int)$_SESSION['user_id']);
             $flash = 'Hospital declined. Pick another hospital.';
         }
 
     } elseif ($action === 'hospital_arrived') {
         $pdo->prepare("UPDATE dispatch SET hospital_arrived_at=COALESCE(hospital_arrived_at,NOW()) WHERE id=?")->execute([$dispatchId]);
+        recordIncidentAlert($pdo, (int)$row['clip_report_id'], $dispatchId, 'hospital_arrived', 'Unit arrived at hospital', 'The responder logged arrival at ' . ($row['hospital_name'] ?: 'the hospital') . '.', (int)$_SESSION['user_id']);
         $flash = 'Arrival at hospital logged.';
 
     } elseif ($action === 'hospital_accepted') {
@@ -249,6 +281,7 @@ if (!$photoPath && !$had->fetchColumn()) {
             $flash = 'Log your arrival at the hospital first.';
         } else {
             $pdo->prepare("UPDATE dispatch SET hospital_accepted_at=COALESCE(hospital_accepted_at,NOW()) WHERE id=?")->execute([$dispatchId]);
+            recordIncidentAlert($pdo, (int)$row['clip_report_id'], $dispatchId, 'hospital_accepted', 'Hospital accepted patient', 'The hospital accepted the patient.', (int)$_SESSION['user_id']);
             $flash = 'Hospital accepted the patient. You can now return to the command center.';
         }
 
@@ -272,6 +305,7 @@ if (!$photoPath && !$had->fetchColumn()) {
                 foreach ($active as $d) {
                     $ud->execute([$d['id']]);
                     $uu->execute([$d['unit_id']]);
+                    recordIncidentAlert($pdo, (int)$row['clip_report_id'], (int)$d['id'], 'unit_returning', 'Unit returning to command center', 'The patient was accepted and the unit is returning.', (int)$_SESSION['user_id']);
                 }
                 $pdo->commit();
                 $flash = 'Returning to the command center.';

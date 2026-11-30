@@ -2,6 +2,7 @@
 session_start();
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
+require_once __DIR__ . '/../../config/alerts.php';
 
 requireLogin();
 if (($_SESSION['role'] ?? '') === 'user') redirect('/app/responder/dashboard.php');
@@ -21,14 +22,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if (($_POST['action'] ?? '') === 'resolve_delay') {
             $delayId = (int)($_POST['delay_id'] ?? 0);
+            $pdo->beginTransaction();
+            $delayLookup = $pdo->prepare('SELECT dispatch_id FROM delay_logs WHERE id = ? AND resolved_at IS NULL FOR UPDATE');
+            $delayLookup->execute([$delayId]);
+            $delayDispatchId = (int)$delayLookup->fetchColumn();
             $resolve = $pdo->prepare("UPDATE delay_logs SET resolved_at = NOW() WHERE id = ? AND resolved_at IS NULL");
             $resolve->execute([$delayId]);
             if ($resolve->rowCount()) {
+                if ($delayDispatchId) {
+                    $clipLookup = $pdo->prepare('SELECT clip_report_id FROM dispatch WHERE id = ?');
+                    $clipLookup->execute([$delayDispatchId]);
+                    recordIncidentAlert($pdo, (int)$clipLookup->fetchColumn(), $delayDispatchId, 'delay_cleared', 'Reported delay cleared', 'The command center cleared the reported delay.', (int)$_SESSION['user_id']);
+                }
                 $flash = 'Delay marked as resolved.';
             } else {
                 $postFlashType = 'error';
                 $flash = 'This delay was already resolved or no longer exists.';
             }
+            $pdo->commit();
         }
 
         if (($_POST['action'] ?? '') === 'log_manual_delay') {
@@ -42,12 +53,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $postFlashType = 'error';
         $flash = 'Invalid delay reason.';
     } else {
+        $pdo->beginTransaction();
         $stmt = $pdo->prepare("INSERT INTO delay_logs (dispatch_id, unit_id, reason, notes, logged_by, is_manual) VALUES (?, ?, ?, ?, ?, 1)");
         $stmt->execute([$dispatchId, $unitId, $reason, $notes, $_SESSION['user_id']]);
+        $clipLookup = $pdo->prepare('SELECT clip_report_id FROM dispatch WHERE id = ?');
+        $clipLookup->execute([$dispatchId]);
+        recordIncidentAlert($pdo, (int)$clipLookup->fetchColumn(), $dispatchId, 'delay_reported', 'Manual vehicle delay logged', trim($reason . ($notes !== '' ? ': ' . $notes : '')), (int)$_SESSION['user_id']);
+        $pdo->commit();
         $flash = 'Manual delay logged.';
     }
 }
     } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('HopeLine delay alert action failed: ' . $e->getMessage());
         $postFlashType = 'error';
         $flash = 'Delay action failed. Refresh the page and try again.';

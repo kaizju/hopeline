@@ -2,6 +2,7 @@
 session_start();
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
+require_once __DIR__ . '/../../config/alerts.php';
 
 requireRole('admin');
 
@@ -59,12 +60,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $act = "('assigned','en_route','on_site','returning')";
         $pdo->beginTransaction();
+        $open = $pdo->prepare("SELECT id, clip_report_id FROM dispatch WHERE unit_id = ? AND status IN $act FOR UPDATE");
+        $open->execute([$unitId]);
+        $activeDispatches = $open->fetchAll(PDO::FETCH_ASSOC);
         $pdo->prepare("UPDATE ptv_units SET status = ? WHERE id = ?")->execute([$status, $unitId]);
 
         if (in_array($status, ['Available', 'Offline'], true)) {
-            $open = $pdo->prepare("SELECT DISTINCT clip_report_id FROM dispatch WHERE unit_id = ? AND status IN $act FOR UPDATE");
-            $open->execute([$unitId]);
-            $clipIds = $open->fetchAll(PDO::FETCH_COLUMN);
+            $clipIds = array_values(array_unique(array_column($activeDispatches, 'clip_report_id')));
 
             if ($status === 'Available') {
                 // Available means the unit has returned and completed its dispatch.
@@ -94,6 +96,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("UPDATE ptv_units SET current_lat = ?, current_lng = ? WHERE id = ?")
                     ->execute([PTV_BASE_LAT, PTV_BASE_LNG, $unitId]);
             }
+        }
+        foreach ($activeDispatches as $activeDispatch) {
+            $isOffline = $status === 'Offline';
+            $isAvailable = $status === 'Available';
+            recordIncidentAlert(
+                $pdo,
+                (int)$activeDispatch['clip_report_id'],
+                (int)$activeDispatch['id'],
+                $isOffline ? 'unit_taken_offline' : ($isAvailable ? 'unit_returned' : 'unit_status_changed'),
+                $isOffline ? 'Vehicle taken offline' : ($isAvailable ? 'Vehicle marked available' : 'Vehicle status updated'),
+                'An administrator changed the vehicle status to ' . $status . '.',
+                (int)$_SESSION['user_id']
+            );
         }
         $pdo->commit();
         $flash = 'Unit status updated.';

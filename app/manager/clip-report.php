@@ -3,6 +3,7 @@ session_start();
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/functions.php';
+require_once __DIR__ . '/../../config/alerts.php';
 
 requireRole('manager');
 $validTypes = ['Medical Emergency','Vehicular Accident'];
@@ -70,6 +71,7 @@ if (!is_scalar($patientCountRaw) || filter_var($patientCountRaw, FILTER_VALIDATE
         $reportedByEmail = $_SESSION['email'] ?? 'unknown';
 
         try {
+            $pdo->beginTransaction();
             $stmt = $pdo->prepare("INSERT INTO clip_reports
     (clip_ref, caller_name, caller_contact, barangay, report_source, landmark, latitude, longitude, incident_type, patient_count, severity, problem_resources, problem_notes, predicted_eta_minutes, reported_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -80,6 +82,17 @@ $stmt->execute([
     ($_POST['eta_minutes'] ?? '') !== '' ? (float)$_POST['eta_minutes'] : null,
     $reportedBy
 ]);
+            $clipReportId = (int)$pdo->lastInsertId();
+            recordIncidentAlert(
+                $pdo,
+                $clipReportId,
+                null,
+                'report_created',
+                'New CLIP report received',
+                'A new incident report was logged.',
+                (int)$reportedBy
+            );
+            $pdo->commit();
 
             if (function_exists('logActivity')) {
                 logActivity($pdo, $reportedBy, $reportedByEmail, 'clip_report_created', 'success');
@@ -88,6 +101,7 @@ $stmt->execute([
             $success = true;
             $lastClipRef = $clipRef;
         } catch (PDOException $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
             error_log('HopeLine incident report could not be saved: ' . $e->getMessage());
             $errors[] = 'The report could not be saved. Check the details and try again.';
         }
