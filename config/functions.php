@@ -187,6 +187,13 @@ function postStr(string $k, int $max = 255): string {
     return is_string($v) ? mb_substr(trim($v), 0, $max) : '';
 }
 
+function normalizePhMobile(string $value): ?string {
+    $value = preg_replace('/[\s()-]/', '', trim($value));
+    if (preg_match('/^09[0-9]{9}$/', $value)) return '+63' . substr($value, 1);
+    if (preg_match('/^\+639[0-9]{9}$/', $value)) return $value;
+    return null;
+}
+
 function passwordPolicyError(string $password): ?string {
     $length = function_exists('mb_strlen') ? mb_strlen($password, 'UTF-8') : strlen($password);
     if ($length < 12) return 'Use at least 12 characters.';
@@ -248,8 +255,9 @@ function consumeFlashType(): string {
 }
     function revalidateSessionUser(): bool {
     global $pdo;
-    if (time() - ($_SESSION['_chk'] ?? 0) <= 60) return true;
-    $st = $pdo->prepare("SELECT role, is_verified, archived_at FROM users WHERE id = ?");
+    $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
+    if (!empty($_SESSION['must_change_password']) && !in_array($script, ['change-password.php', 'logout.php'], true)) return false;
+    $st = $pdo->prepare("SELECT role, is_verified, archived_at, must_change_password FROM users WHERE id = ?");
     $st->execute([$_SESSION['user_id']]);
     $u = $st->fetch(PDO::FETCH_ASSOC);
     if (!$u || !$u['is_verified'] || $u['archived_at'] !== null) {
@@ -258,7 +266,9 @@ function consumeFlashType(): string {
         return false;
     }
     $_SESSION['role'] = $u['role'];
+    $_SESSION['must_change_password'] = (int)$u['must_change_password'];
     $_SESSION['_chk'] = time();
+    if ($_SESSION['must_change_password'] === 1 && !in_array($script, ['change-password.php', 'logout.php'], true)) return false;
     return true;
 }
 function isLoggedIn(): bool {
@@ -288,6 +298,10 @@ function currentUserEmail() {
 
 function requireLogin() {
     if (!isLoggedIn() || !revalidateSessionUser()) redirect('/index.php');
+    $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
+    if (!empty($_SESSION['must_change_password']) && !in_array($script, ['change-password.php', 'logout.php'], true)) {
+        redirect('/app/account/change-password.php');
+    }
 }
 
 function requireRole($role) {

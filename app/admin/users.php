@@ -18,23 +18,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
             $role = in_array($_POST['role'] ?? '', $validRoles, true) ? $_POST['role'] : 'user';
 
+            $normalizedContact = $contact === '' ? null : normalizePhMobile($contact);
+            $emailCheck = $pdo->prepare('SELECT 1 FROM users WHERE email = ? LIMIT 1');
+            $emailCheck->execute([$email]);
+            $emailExists = (bool)$emailCheck->fetchColumn();
+            $nameCheck = $pdo->prepare('SELECT 1 FROM users WHERE LOWER(name) = LOWER(?) LIMIT 1');
+            $nameCheck->execute([$name]);
+            $nameExists = (bool)$nameCheck->fetchColumn();
             if ($name === '' || $email === '' || $password === '') {
                 $postFlashType = 'error';
                 $flash = 'Name, email, and password are required.';
             } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $postFlashType = 'error';
                 $flash = 'Enter a valid email address.';
+            } elseif ($emailExists) {
+                $postFlashType = 'error';
+                $flash = 'That email address is already assigned to an account.';
+            } elseif ($nameExists) {
+                $postFlashType = 'error';
+                $flash = 'That name is already assigned to an account.';
+            } elseif ($contact !== '' && $normalizedContact === null) {
+                $postFlashType = 'error';
+                $flash = 'Enter a valid PH mobile number (09171234567 or +639171234567).';
             } elseif (($passwordError = passwordPolicyError($password)) !== null) {
                 $postFlashType = 'error';
                 $flash = $passwordError;
             } else {
+                if ($normalizedContact !== null) {
+                    $phoneCheck = $pdo->prepare('SELECT contact_no FROM users WHERE contact_no IS NOT NULL');
+                    $phoneCheck->execute();
+                    $existing = $phoneCheck->fetchAll(PDO::FETCH_COLUMN);
+                    foreach ($existing as $existingPhone) {
+                        if (normalizePhMobile((string)$existingPhone) === $normalizedContact) {
+                            $postFlashType = 'error'; $flash = 'That phone number is already assigned to an account.'; break;
+                        }
+                    }
+                }
+                if ($postFlashType === 'error') { /* validation message is shown after redirect */ }
+                else {
                 $hash = password_hash($password, PASSWORD_DEFAULT);
                 $stmt = $pdo->prepare("INSERT INTO users (name, email, password, role, contact_no, is_verified) VALUES (?, ?, ?, ?, ?, 1)");
-                $stmt->execute([$name, $email, $hash, $role, $contact]);
+                $stmt->execute([$name, $email, $hash, $role, $normalizedContact]);
 $newId = (int)$pdo->lastInsertId();
 logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'user_created', 'success',
     "Created account #$newId ($email) as $role", 'users');
                 $flash = "Account created for $name.";
+                }
             }
         }
 
@@ -53,11 +82,31 @@ logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'role_changed', 'suc
         if ($action === 'toggle_active') {
             $userId = (int)($_POST['user_id'] ?? 0);
             $newState = (int)($_POST['new_state'] ?? 0);
-            $pdo->prepare("UPDATE users SET is_verified = ? WHERE id = ?")->execute([$newState, $userId]);
-            $flash = $newState ? 'Account reactivated.' : 'Account deactivated.';
+            if ($userId === (int)$_SESSION['user_id'] || !in_array($newState, [0, 1], true)) throw new RuntimeException('Invalid account state change.');
+            $pdo->prepare("UPDATE users SET archived_at = ?, is_verified = CASE WHEN ? = 1 THEN 1 ELSE is_verified END WHERE id = ? AND role IN ('manager','user')")
+                ->execute([$newState ? null : date('Y-m-d H:i:s'), $newState, $userId]);
+            $flash = $newState ? 'Account activated.' : 'Account deactivated.';
             logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'user_status_changed', 'success',
-    ($newState ? 'Activated' : 'Deactivated') . " user #$userId", 'users');
+    ($newState ? 'Activated' : 'Deactivated') . " user #$userId via archived_at", 'users');
         }
+
+        if ($action === 'reset_password') {
+            $userId = (int)($_POST['user_id'] ?? 0);
+            $target = $pdo->prepare("SELECT id, name, email, role, contact_no FROM users WHERE id = ? AND role IN ('manager','user')");
+            $target->execute([$userId]);
+            $account = $target->fetch(PDO::FETCH_ASSOC);
+            if (!$account) throw new RuntimeException('Manager or responder account not found.');
+            $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'; $plain = '';
+            $size = strlen($alphabet); $limit = intdiv(256, $size) * $size;
+            while (strlen($plain) < 14) foreach (str_split(random_bytes(24)) as $byte) { $v = ord($byte); if ($v < $limit) $plain .= $alphabet[$v % $size]; if (strlen($plain) === 14) break; }
+            $pdo->prepare('UPDATE users SET password = ?, must_change_password = 1 WHERE id = ?')
+                ->execute([password_hash($plain, PASSWORD_DEFAULT), $userId]);
+            $_SESSION['admin_reset_secret'] = ['name' => $account['name'], 'email' => $account['email'], 'role' => $account['role'] === 'manager' ? 'Manager (Dispatcher)' : 'Responder', 'phone' => $account['contact_no'], 'password' => $plain];
+            logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'password_reset', 'success', "Reset password for user #$userId", 'users');
+            $flash = 'Password reset. Copy or export it now; it will be shown only until dismissed.';
+        }
+
+        if ($action === 'clear_reset') { unset($_SESSION['admin_reset_secret']); $flash = 'Temporary password cleared from this session.'; }
 
         // ---- Archive (replaces Delete) ----
         if ($action === 'archive_user') {
@@ -118,7 +167,7 @@ logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'role_changed', 'suc
 
         if ($action === 'restore_user') {
             $userId = (int)($_POST['user_id'] ?? 0);
-            $pdo->prepare("UPDATE users SET archived_at = NULL WHERE id = ?")->execute([$userId]);
+            $pdo->prepare("UPDATE users SET archived_at = NULL, is_verified = CASE WHEN role IN ('manager','user') THEN 1 ELSE is_verified END WHERE id = ?")->execute([$userId]);
             if (function_exists('logActivity')) {
                 logActivity($pdo, $_SESSION['user_id'], $_SESSION['email'], 'user_restored', 'success',
     "Restored user #$userId", 'users');
@@ -136,6 +185,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirectAfterPost('users.php', $flash ?: 'No user action was completed.', $postFlashType);
 }
 
+if (isset($_GET['export_reset']) && !empty($_SESSION['admin_reset_secret'])) {
+    $r = $_SESSION['admin_reset_secret'];
+    header('Cache-Control: no-store');
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="hopeline-account-reset.csv"');
+    $out = fopen('php://output', 'w');
+    fputcsv($out, ['role', 'name', 'login_email', 'password', 'phone']);
+    fputcsv($out, [$r['role'], $r['name'], $r['email'], $r['password'], $r['phone']]);
+    fclose($out); exit;
+}
+
 $roleFilter = $_GET['role'] ?? '';
 $search = $_GET['q'] ?? '';
 $view = ($_GET['view'] ?? '') === 'archived' ? 'archived' : 'active';
@@ -148,6 +208,8 @@ if ($search !== '') { $where .= " AND (name LIKE ? OR email LIKE ?)"; $params[] 
 $stmt = $pdo->prepare("SELECT id, name, email, role, contact_no, is_verified, archived_at, created_at FROM users $where ORDER BY created_at DESC");
 $stmt->execute($params);
 $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+if (!empty($_SESSION['admin_reset_secret'])) header('Cache-Control: no-store, no-cache, must-revalidate');
 
 $archivedCount = $pdo->query("SELECT COUNT(*) FROM users WHERE archived_at IS NOT NULL")->fetchColumn();
 
@@ -173,6 +235,24 @@ $unreadAlerts = 0;
 
     <?php if ($flash): ?><div class="<?php echo $flashType === 'error' ? 'alert-banner alert-error' : 'flash'; ?>"><?php echo htmlspecialchars($flash); ?></div><?php endif; ?>
 
+    <?php if (!empty($_SESSION['admin_reset_secret'])): $reset = $_SESSION['admin_reset_secret']; ?>
+        <section class="card" style="margin-bottom:18px;">
+            <h2>One-time password for <?php echo htmlspecialchars($reset['name'], ENT_QUOTES, 'UTF-8'); ?></h2>
+            <p>Login email: <strong><?php echo htmlspecialchars($reset['email'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
+            <label for="resetPasswordValue">Temporary password</label>
+            <input id="resetPasswordValue" type="password" readonly value="<?php echo htmlspecialchars($reset['password'], ENT_QUOTES, 'UTF-8'); ?>">
+            <button type="button" class="btn-mini" id="showResetPassword">Show</button>
+            <button type="button" class="btn-mini" id="copyResetPassword">Copy</button>
+            <a class="btn-mini" href="?view=<?php echo htmlspecialchars($view, ENT_QUOTES, 'UTF-8'); ?>&amp;export_reset=1">Export CSV</a>
+            <form method="POST" style="display:inline"><input type="hidden" name="action" value="clear_reset"><button class="btn-mini" type="submit">Dismiss</button></form>
+            <p class="safe-note">This password is shown only once. Give it to the account owner safely.</p>
+        </section>
+        <script>
+        document.getElementById('showResetPassword').addEventListener('click', function () { var p = document.getElementById('resetPasswordValue'); p.type = p.type === 'password' ? 'text' : 'password'; });
+        document.getElementById('copyResetPassword').addEventListener('click', function () { var p = document.getElementById('resetPasswordValue'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(p.value).catch(function () { p.type = 'text'; p.select(); document.execCommand('copy'); }); else { p.type = 'text'; p.select(); document.execCommand('copy'); } });
+        </script>
+    <?php endif; ?>
+
     <div class="tabs">
         <a href="?view=active<?php echo $roleFilter ? '&role='.urlencode($roleFilter) : ''; ?><?php echo $search ? '&q='.urlencode($search) : ''; ?>" class="tab <?php echo $view === 'active' ? 'active' : ''; ?>" style="text-decoration:none;">Active</a>
         <a href="?view=archived<?php echo $roleFilter ? '&role='.urlencode($roleFilter) : ''; ?><?php echo $search ? '&q='.urlencode($search) : ''; ?>" class="tab <?php echo $view === 'archived' ? 'active' : ''; ?>" style="text-decoration:none;">Archived (<?php echo $archivedCount; ?>)</a>
@@ -184,7 +264,7 @@ $unreadAlerts = 0;
         <select name="role" onchange="this.form.submit()">
             <option value="">All Roles</option>
             <option value="admin" <?php echo $roleFilter === 'admin' ? 'selected' : ''; ?>>Admin</option>
-            <option value="manager" <?php echo $roleFilter === 'manager' ? 'selected' : ''; ?>>Manager</option>
+            <option value="manager" <?php echo $roleFilter === 'manager' ? 'selected' : ''; ?>>Manager (Dispatcher)</option>
             <option value="user" <?php echo $roleFilter === 'user' ? 'selected' : ''; ?>>Responder</option>
         </select>
         <button type="submit" class="btn-primary" style="padding:8px 16px;">Filter</button>
@@ -207,7 +287,7 @@ $unreadAlerts = 0;
                         <input type="hidden" name="user_id" value="<?php echo $u['id']; ?>">
                         <select name="role" class="role-select" onchange="this.form.submit()">
                             <option value="admin" <?php echo $u['role']==='admin'?'selected':''; ?>>Admin</option>
-                            <option value="manager" <?php echo $u['role']==='manager'?'selected':''; ?>>Manager</option>
+                            <option value="manager" <?php echo $u['role']==='manager'?'selected':''; ?>>Manager (Dispatcher)</option>
                             <option value="user" <?php echo $u['role']==='user'?'selected':''; ?>>Responder</option>
                         </select>
                     </form>
@@ -216,18 +296,18 @@ $unreadAlerts = 0;
                     <?php endif; ?>
                 </td>
                 <td><?php echo htmlspecialchars($u['contact_no'] ?: '—'); ?></td>
-                <td><span class="status-badge <?php echo $u['is_verified'] ? 'status-active' : 'status-inactive'; ?>"><?php echo $u['is_verified'] ? 'Active' : 'Inactive'; ?></span></td>
+                <?php $accountActive = (int)$u['is_verified'] === 1 && $u['archived_at'] === null; ?>
+                <td><span class="status-badge <?php echo $accountActive ? 'status-active' : 'status-inactive'; ?>"><?php echo $accountActive ? 'Active' : 'Inactive'; ?></span></td>
                 <td><?php echo date('M j, Y', strtotime($view === 'archived' ? $u['archived_at'] : $u['created_at'])); ?></td>
                 <td class="row-actions">
                     <?php if ($view === 'active'): ?>
+                        <?php if (in_array($u['role'], ['manager', 'user'], true)): ?>
                         <form method="POST" style="display:inline;">
-                            <input type="hidden" name="action" value="toggle_active">
-                            <input type="hidden" name="user_id" value="<?php echo $u['id']; ?>">
-                            <input type="hidden" name="new_state" value="<?php echo $u['is_verified'] ? 0 : 1; ?>">
-                            <button type="submit" class="btn-mini <?php echo $u['is_verified'] ? 'btn-deactivate' : 'btn-activate'; ?>">
-                                <?php echo $u['is_verified'] ? 'Deactivate' : 'Activate'; ?>
-                            </button>
+                            <input type="hidden" name="action" value="toggle_active"><input type="hidden" name="user_id" value="<?php echo (int)$u['id']; ?>"><input type="hidden" name="new_state" value="<?php echo $accountActive ? 0 : 1; ?>">
+                            <button type="submit" class="btn-mini <?php echo $accountActive ? 'btn-deactivate' : 'btn-activate'; ?>"><?php echo $accountActive ? 'Deactivate' : 'Activate'; ?></button>
                         </form>
+                        <form method="POST" style="display:inline;"><input type="hidden" name="action" value="reset_password"><input type="hidden" name="user_id" value="<?php echo (int)$u['id']; ?>"><button type="submit" class="btn-mini">Reset password</button></form>
+                        <?php endif; ?>
                         <?php if ((int)$u['id'] !== (int)$_SESSION['user_id']): ?>
                         <form method="POST" style="display:inline;" onsubmit="return confirm('Archive this account? They will no longer be able to log in, but their history stays intact.');">
                             <input type="hidden" name="action" value="archive_user">
@@ -239,7 +319,7 @@ $unreadAlerts = 0;
                         <form method="POST" style="display:inline;">
                             <input type="hidden" name="action" value="restore_user">
                             <input type="hidden" name="user_id" value="<?php echo $u['id']; ?>">
-                            <button type="submit" class="btn-mini btn-activate">Restore</button>
+                            <button type="submit" class="btn-mini btn-activate">Activate</button>
                         </form>
                     <?php endif; ?>
                 </td>

@@ -1,17 +1,11 @@
 -- =====================================================================
--- HopeLine full schema and demo data
+-- HopeLine schema and fleet defaults
 -- Target: MariaDB 10.4+ / MySQL 8 (XAMPP), InnoDB, utf8mb4
--- Import into an empty database:  mysql -u root < db/schema.sql
+-- Import into an empty database: mysql -u root < db/schema.sql
+-- Demo accounts/teams are separate: mysql -u root hopeline < db/seed-demo.sql
 --
 -- Already have a database with data? Don't re-import this file.
 -- Apply the appropriate scripts in db/migrations/ instead.
---
--- DEMO LOGINS (passwords are bcrypt-hashed below)
---   admin@hopeline.local     Admin@123       (role: admin)
---   manager@hopeline.local   Manager@123     (role: manager)
---   user@hopeline.local      Responder@123   (role: user, leads Team 1)
---   user2@hopeline.local     Responder@123   (role: user, leads Team 2)
--- Change these passwords before any real deployment.
 --
 -- NOTE: the status value 'resolved' is stored as-is. The UI shows it as
 -- "Completed" through statusLabel() in config/functions.php.
@@ -36,12 +30,14 @@ CREATE TABLE IF NOT EXISTS users (
   role        ENUM('admin','manager','user') NOT NULL DEFAULT 'user',
   contact_no  VARCHAR(20)  DEFAULT NULL,
   is_verified TINYINT(1)   NOT NULL DEFAULT 0,
+  must_change_password TINYINT(1) NOT NULL DEFAULT 0,
   archived_at DATETIME     DEFAULT NULL,
   created_at  DATETIME     DEFAULT CURRENT_TIMESTAMP,
   updated_at  DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   team_id     INT(11)      DEFAULT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
+  UNIQUE KEY uq_users_contact (contact_no),
   KEY idx_users_team (team_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -319,6 +315,15 @@ CREATE TABLE IF NOT EXISTS settings (
   PRIMARY KEY (setting_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS alert_reads (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  alert_key VARCHAR(120) NOT NULL,
+  read_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_user_alert (user_id, alert_key),
+  INDEX idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Defaults used by app/admin/settings.php. Existing configured values are kept.
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
   ('default_avg_speed_kmh', '40'),
@@ -327,29 +332,8 @@ INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
 
 
 -- =====================================================================
--- DEMO DATA
+-- DEMO DATA: see db/seed-demo.sql (empty databases only).
 -- =====================================================================
-
--- Accounts (all verified) ------------------------------------------------
-INSERT INTO users (name, email, password, role, contact_no, is_verified) VALUES
-('LDRRMO Admin',   'admin@hopeline.local',   '$2y$10$I/0Db0zNmO3TfLi7JZarsuD6ryXAdv01.h2c37xUhUC47bYZWgPKe', 'admin',   '09170000001', 1),
-('Command Center', 'manager@hopeline.local', '$2y$10$80oPTDxXp7F10NvA9pkHJOE/NxWsu0ICcBJSkHBhdt8UlqHBM7hs6', 'manager', '09170000002', 1),
-('Responder One',  'user@hopeline.local',    '$2y$10$uca3eTKxVlrRFn92ghyXmuktNMZE0qqfhs8mqEKRFM704CM2XoyM2', 'user',    '09170000003', 1),
-('Responder Two',  'user2@hopeline.local',   '$2y$10$uca3eTKxVlrRFn92ghyXmuktNMZE0qqfhs8mqEKRFM704CM2XoyM2', 'user',    '09170000004', 1);
-
--- Teams: led by the two responder accounts -------------------------------
-INSERT INTO teams (name, description, leader_id) VALUES
-('Team 1', 'Primary response crew',   (SELECT id FROM users WHERE email = 'user@hopeline.local')),
-('Team 2', 'Secondary response crew', (SELECT id FROM users WHERE email = 'user2@hopeline.local'));
-
-UPDATE users SET team_id = (SELECT id FROM teams WHERE name = 'Team 1') WHERE email = 'user@hopeline.local';
-UPDATE users SET team_id = (SELECT id FROM teams WHERE name = 'Team 2') WHERE email = 'user2@hopeline.local';
-
-INSERT INTO team_members (team_id, name) VALUES
-((SELECT id FROM teams WHERE name = 'Team 1'), 'Clyde'),
-((SELECT id FROM teams WHERE name = 'Team 1'), 'Jamir'),
-((SELECT id FROM teams WHERE name = 'Team 2'), 'Juan Dela Cruz'),
-((SELECT id FROM teams WHERE name = 'Team 2'), 'Maria Santos');
 
 -- Fleet: 2 Ambulance, 2 PTV, 1 Water Tanker, 1 Fire Truck, 1 Pick Up -----
 -- All start at the LDRRMO base and are a shared pool (responder_id NULL).

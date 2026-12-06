@@ -6,3 +6,8 @@ assets/uploads/incidents/*
 !assets/uploads/incidents/.htaccess
 !assets/uploads/incidents/index.html
 config/secrets.php
+.env
+.env.*
+!.env.example
+hopeline-accounts.csv
+hopeline-account-reset.csv

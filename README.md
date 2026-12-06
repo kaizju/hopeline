@@ -65,19 +65,22 @@ The repository also includes an Electron launcher, but its PHP and document-root
 
 1. Place this repository in `C:\xampp\htdocs\hopeline` (or another directory served by Apache).
 2. Start Apache and MySQL from the XAMPP Control Panel.
-3. Import the schema and demo data into MySQL. For example, from a terminal with the MySQL client on `PATH`:
+3. For a new empty database only, import the schema and then the demo accounts. For an existing database, never re-import the schema or seed; use the relevant migration instead. For example, from a terminal with the MySQL client on `PATH`:
 
    ```sh
    mysql -u root < db/schema.sql
+   mysql -u root hopeline < db/seed-demo.sql
    ```
 
-   The schema creates and selects the `hopeline` database. It contains demo accounts listed below.
-4. Review the database settings in `config/config.php`. Local XAMPP defaults are database `hopeline`, user `root`, and an empty password. Override these with environment variables or the ignored `config/secrets.php` file if your local database differs. Set the base URL to match how Apache serves the project.
+   The schema creates and selects the `hopeline` database and inserts the fleet defaults. The seed adds the demo accounts listed below.
+4. Review the database settings in `config/config.php`. Local XAMPP defaults are database `hopeline`, user `root`, and an empty password. For deployment, use a dedicated database account and set credentials through environment variables or a private config file outside the web root, as shown in `config/config.example.php`. Set the base URL to match how Apache serves the project.
 5. Open `http://localhost/hopeline/` in your browser. The current `BASE_URL` setting is `https://localhost/hopeline`; use the matching HTTP or HTTPS URL for your Apache configuration.
 
 For an existing database, do not re-import the full schema. Apply the relevant SQL file from `db/migrations/` instead.
 
-For deployments, supply `HOPELINE_DB_HOST`, `HOPELINE_DB_NAME`, `HOPELINE_DB_USER`, `HOPELINE_DB_PASSWORD`, and `HOPELINE_BASE_URL` as environment variables, or set the matching `$host`, `$dbname`, `$username`, `$password`, and `$baseUrl` variables in the ignored `config/secrets.php` file. Environment variables take precedence. Keep production secrets out of version control and serve the application over HTTPS.
+The first-run admin wizard is at `app/account/setup.php` and is linked automatically from login while no admin account and no `setup_completed` setting exist. Apply `db/migrations/2026_12_03_admin_setup.sql` after backing up and testing it on a copy, then configure the `HOPELINE_SETUP_KEY` outside the web root. See [the deployment notes](docs/admin-setup-deployment.md) for the setup checklist and offline admin recovery procedure.
+
+For deployments, supply `HOPELINE_DB_HOST`, `HOPELINE_DB_NAME`, `HOPELINE_DB_USER`, `HOPELINE_DB_PASSWORD`, and `HOPELINE_BASE_URL` as environment variables, or set the matching variables in a private configuration file outside the web root. Environment variables take precedence. Keep production secrets out of version control and serve the application over HTTPS.
 
 ## Demo accounts
 
