@@ -48,9 +48,8 @@ HopeLine is an emergency incident reporting and response coordination system. Ma
 | EXIF metadata (PHP EXIF extension) | Reads GPS coordinates and the capture time from uploaded incident photos when those details are present. If a photo has no GPS metadata, HopeLine can use the responder device's location instead. |
 | PHP Fileinfo and image inspection | Checks uploaded photo content and MIME type instead of trusting the file name or extension. |
 | PHP password and session APIs | Hash account passwords, verify them at sign-in, and manage authenticated sessions. |
-| Electron 23.1.3 with Node.js/npm (optional) | Provides a desktop launcher. PHP still runs as a separate local server process. |
 
-The web application does not require npm for its normal PHP/Apache setup. `package.json` is used for the optional Electron shell and its JavaScript dependency. External map, geocoding, and routing services need network access and are subject to their own usage policies and availability limits.
+HopeLine has no npm or Node.js dependency; it runs on a standard PHP, Apache, and MySQL/MariaDB stack. External map, geocoding, and routing services need network access and are subject to their own usage policies and availability limits.
 
 ## Requirements
 
@@ -58,8 +57,6 @@ The web application does not require npm for its normal PHP/Apache setup. `packa
 - MariaDB 10.4+ or MySQL 8+
 - A web server such as Apache, or PHP's built-in development server
 - A modern browser; location reporting requires the browser's geolocation permission
-
-The repository also includes an Electron launcher, but its PHP and document-root paths are currently hard-coded for a particular XAMPP layout. Use the web setup below unless those paths have been adapted for your machine.
 
 ## Setup with XAMPP
 
@@ -112,5 +109,4 @@ index.php            Login page and role-based entry point
 
 - Leaflet is bundled locally. Map tiles and geocoding use external OpenStreetMap services, so those functions need network access and must follow the providers' usage policies.
 - Browser geolocation generally requires HTTPS or a trusted localhost origin, plus user permission.
-- `npm start` launches the optional Electron shell. The PHP executable and document root are hard-coded in `main.js` and may need adjustment. `npm test` is only a placeholder and does not run an application test suite.
 - The SQL schema documents the expected MySQL/MariaDB versions and warns against re-importing into a database that already contains data.

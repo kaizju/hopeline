@@ -1,14 +1,18 @@
 -- =====================================================================
--- HopeLine schema and fleet defaults
--- Target: MariaDB 10.4+ / MySQL 8 (XAMPP), InnoDB, utf8mb4
--- Import into an empty database: mysql -u root < db/schema.sql
--- Demo accounts/teams are separate: mysql -u root hopeline < db/seed-demo.sql
+-- HopeLine deployment schema (single file, fresh installs only)
+-- Includes everything from db/schema.sql plus all db/migrations/*:
+--   report_source, patient_count, live ETA columns, alert_reads,
+--   incident_alert_events, must_change_password, unique contact_no.
 --
--- Already have a database with data? Don't re-import this file.
--- Apply the appropriate scripts in db/migrations/ instead.
+-- Import into an EMPTY database that already exists (create it and the
+-- DB user in the hosting panel, then select it in phpMyAdmin first).
+-- No CREATE DATABASE / USE here, because hosted databases are prefixed
+-- (e.g. u123456789_hopeline) and the DB user can't create databases.
 --
--- NOTE: the status value 'resolved' is stored as-is. The UI shows it as
--- "Completed" through statusLabel() in config/functions.php.
+-- NO demo accounts. The first-run wizard (app/account/setup.php) creates
+-- the admin, managers and responders. Do not import seed-demo.sql: an
+-- existing admin row locks the setup wizard.
+-- Do not run this on a database that already has data.
 -- =====================================================================
 
 CREATE DATABASE IF NOT EXISTS hopeline
@@ -17,11 +21,7 @@ USE hopeline;
 
 SET NAMES utf8mb4;
 
--- ---------------------------------------------------------------------
--- 1. users
---    team_id has no FK: teams.leader_id already points back at users,
---    so a second FK would be circular.
--- ---------------------------------------------------------------------
+-- 1. users (team_id has no FK: teams.leader_id already points at users)
 CREATE TABLE IF NOT EXISTS users (
   id          INT(11)      NOT NULL AUTO_INCREMENT,
   name        VARCHAR(150) NOT NULL,
@@ -41,9 +41,7 @@ CREATE TABLE IF NOT EXISTS users (
   KEY idx_users_team (team_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ---------------------------------------------------------------------
 -- 2. teams / team_members
--- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS teams (
   id          INT(11)      NOT NULL AUTO_INCREMENT,
   name        VARCHAR(100) NOT NULL,
@@ -66,6 +64,8 @@ CREATE TABLE IF NOT EXISTS team_members (
   CONSTRAINT fk_team_members_team FOREIGN KEY (team_id)
     REFERENCES teams (id) ON DELETE CASCADE ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 3. user activity + sessions
 CREATE TABLE IF NOT EXISTS user_activity_logs (
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id     INT NULL,
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   user_id      INT NOT NULL,
   email        VARCHAR(150) NOT NULL,
   role         VARCHAR(20)  NOT NULL,
-  session_ref  CHAR(64)     NOT NULL,           -- sha256 of the PHP session id, never the raw id
+  session_ref  CHAR(64)     NOT NULL,           -- sha256 of the PHP session id
   ip_address   VARCHAR(45)  NULL,
   user_agent   VARCHAR(255) NULL,
   login_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -97,9 +97,8 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   UNIQUE KEY uq_ref (session_ref),
   KEY idx_user (user_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
--- ---------------------------------------------------------------------
--- 3. ptv_units  (every vehicle: Ambulance, PTV, Water Tanker, ...)
--- ---------------------------------------------------------------------
+
+-- 4. ptv_units (every vehicle: Ambulance, PTV, Water Tanker, ...)
 CREATE TABLE IF NOT EXISTS ptv_units (
   id               INT(11)      NOT NULL AUTO_INCREMENT,
   unit_name        VARCHAR(100) NOT NULL,
@@ -124,13 +123,7 @@ CREATE TABLE IF NOT EXISTS ptv_units (
     REFERENCES users (id) ON DELETE SET NULL ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ---------------------------------------------------------------------
--- 4. clip_reports
---    NEW: report_source, geo_barangay, geo_purok, geo_address
---    sitio_purok is legacy. The forms no longer write it, but
---    api/incident-pins.php and live-map-incidents.js still read it,
---    so it stays (nullable) until those two are cleaned up.
--- ---------------------------------------------------------------------
+-- 5. clip_reports (sitio_purok is legacy but still read by two files)
 CREATE TABLE IF NOT EXISTS clip_reports (
   id                    INT(11)      NOT NULL AUTO_INCREMENT,
   clip_ref              VARCHAR(30)  NOT NULL,
@@ -142,13 +135,13 @@ CREATE TABLE IF NOT EXISTS clip_reports (
   landmark              VARCHAR(255) DEFAULT NULL,
   latitude              DECIMAL(10,7) DEFAULT NULL,
   longitude             DECIMAL(10,7) DEFAULT NULL,
-  geo_barangay          VARCHAR(100) DEFAULT NULL,        -- reverse-geocode cache
+  geo_barangay          VARCHAR(100) DEFAULT NULL,
   geo_purok             VARCHAR(100) DEFAULT NULL,
   geo_address           VARCHAR(255) DEFAULT NULL,
   incident_type         VARCHAR(50)  NOT NULL,
   patient_count         INT(11)      NOT NULL DEFAULT 1,
   severity              ENUM('Critical','High','Moderate','Low') DEFAULT NULL,
-  problem_resources     VARCHAR(255) NOT NULL,            -- e.g. "Ambulance x1, Fire Truck x1"
+  problem_resources     VARCHAR(255) NOT NULL,
   problem_notes         TEXT         DEFAULT NULL,
   predicted_eta_minutes DECIMAL(6,2) DEFAULT NULL,
   status                ENUM('pending','dispatched','resolved','cancelled') NOT NULL DEFAULT 'pending',
@@ -167,12 +160,7 @@ CREATE TABLE IF NOT EXISTS clip_reports (
     REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ---------------------------------------------------------------------
--- 5. dispatch  (one row per vehicle sent; team_id = the crew)
---    NEW: site photo + GPS columns, patient outcome / hospital flow.
---    active_unit_key: a unit may be on at most one open dispatch
---    (assigned / en_route / on_site / returning).
--- ---------------------------------------------------------------------
+-- 6. dispatch (one row per vehicle sent; a unit can have only one open dispatch)
 CREATE TABLE IF NOT EXISTS dispatch (
   id                    INT(11)      NOT NULL AUTO_INCREMENT,
   clip_report_id        INT(11)      NOT NULL,
@@ -181,19 +169,18 @@ CREATE TABLE IF NOT EXISTS dispatch (
   dispatched_by         INT(11)      NOT NULL,
   status                ENUM('assigned','en_route','on_site','returning','resolved','cancelled') NOT NULL DEFAULT 'assigned',
   predicted_eta_minutes DECIMAL(6,2) DEFAULT NULL,
-  live_eta_minutes     DECIMAL(6,2) DEFAULT NULL,
-  live_eta_origin_lat  DECIMAL(10,7) DEFAULT NULL,
-  live_eta_origin_lng  DECIMAL(10,7) DEFAULT NULL,
-  live_eta_distance_km DECIMAL(7,2) DEFAULT NULL,
-  live_eta_source      ENUM('device','unit','base') DEFAULT NULL,
-  live_eta_method      ENUM('osrm','estimate') DEFAULT NULL,
+  live_eta_minutes      DECIMAL(6,2) DEFAULT NULL,
+  live_eta_origin_lat   DECIMAL(10,7) DEFAULT NULL,
+  live_eta_origin_lng   DECIMAL(10,7) DEFAULT NULL,
+  live_eta_distance_km  DECIMAL(7,2) DEFAULT NULL,
+  live_eta_source       ENUM('device','unit','base') DEFAULT NULL,
+  live_eta_method       ENUM('osrm','estimate') DEFAULT NULL,
   dispatched_at         DATETIME     DEFAULT CURRENT_TIMESTAMP,
   departed_at           DATETIME     DEFAULT NULL,
   arrived_at            DATETIME     DEFAULT NULL,
   returned_at           DATETIME     DEFAULT NULL,
   resolved_at           DATETIME     DEFAULT NULL,
 
-  -- Case details (manager Incident History + admin Incident Records)
   patient_name          VARCHAR(150) DEFAULT NULL,
   patient_age_group     ENUM('Minor','Matured','Senior') DEFAULT NULL,
   patient_sex           ENUM('Male','Female') DEFAULT NULL,
@@ -203,7 +190,6 @@ CREATE TABLE IF NOT EXISTS dispatch (
   closeout_remarks      VARCHAR(255) DEFAULT NULL,
   incident_details      TEXT         DEFAULT NULL,
 
-  -- Site photo (responder camera) + where it was taken
   incident_photo        VARCHAR(255) DEFAULT NULL,
   photo_lat             DECIMAL(10,7) DEFAULT NULL,
   photo_lng             DECIMAL(10,7) DEFAULT NULL,
@@ -211,7 +197,6 @@ CREATE TABLE IF NOT EXISTS dispatch (
   photo_taken_at        DATETIME     DEFAULT NULL,
   photo_gps_source      ENUM('exif','device') DEFAULT NULL,
 
-  -- Patient outcome / hospital hand-off
   site_outcome          ENUM('minor','hospital') DEFAULT NULL,
   outcome_at            DATETIME     DEFAULT NULL,
   hospital_name         VARCHAR(150) DEFAULT NULL,
@@ -239,9 +224,7 @@ CREATE TABLE IF NOT EXISTS dispatch (
     REFERENCES users (id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ---------------------------------------------------------------------
--- 6. delay_logs
--- ---------------------------------------------------------------------
+-- 7. delay_logs
 CREATE TABLE IF NOT EXISTS delay_logs (
   id          INT(11) NOT NULL AUTO_INCREMENT,
   dispatch_id INT(11) NOT NULL,
@@ -266,24 +249,23 @@ CREATE TABLE IF NOT EXISTS delay_logs (
     REFERENCES users (id) ON DELETE SET NULL ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- 8. incident_alert_events
 CREATE TABLE IF NOT EXISTS incident_alert_events (
-  id                    INT(11)      NOT NULL AUTO_INCREMENT,
-  clip_report_id        INT(11)      NOT NULL,
-  dispatch_id           INT(11)      DEFAULT NULL,
-  event_type            VARCHAR(40)  NOT NULL,
-  title                 VARCHAR(180) NOT NULL,
-  description           TEXT         NOT NULL,
-  created_by            INT(11)      DEFAULT NULL,
-  created_at            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  id             INT(11)      NOT NULL AUTO_INCREMENT,
+  clip_report_id INT(11)      NOT NULL,
+  dispatch_id    INT(11)      DEFAULT NULL,
+  event_type     VARCHAR(40)  NOT NULL,
+  title          VARCHAR(180) NOT NULL,
+  description    TEXT         NOT NULL,
+  created_by     INT(11)      DEFAULT NULL,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_incident_alert_events_created (created_at, id),
   KEY idx_incident_alert_events_clip (clip_report_id),
   KEY idx_incident_alert_events_dispatch (dispatch_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- ---------------------------------------------------------------------
--- 7. activity_log (+ activity_logs view used by includes/activity-logger.php)
--- ---------------------------------------------------------------------
+-- 9. activity_log (+ activity_logs view used by includes/activity-logger.php)
 CREATE TABLE IF NOT EXISTS activity_log (
   id         INT(11)      NOT NULL AUTO_INCREMENT,
   user_id    INT(11)      DEFAULT NULL,
@@ -305,9 +287,7 @@ CREATE OR REPLACE VIEW activity_logs AS
   SELECT id, user_id, email, action, status, ip_address, user_agent, created_at
   FROM activity_log;
 
--- ---------------------------------------------------------------------
--- 8. settings (used for ETA speed, delay threshold and the barangay list)
--- ---------------------------------------------------------------------
+-- 10. settings + alert_reads
 CREATE TABLE IF NOT EXISTS settings (
   setting_key   VARCHAR(100) NOT NULL,
   setting_value TEXT         NOT NULL,
@@ -316,27 +296,22 @@ CREATE TABLE IF NOT EXISTS settings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS alert_reads (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  user_id INT NOT NULL,
+  id        INT AUTO_INCREMENT PRIMARY KEY,
+  user_id   INT NOT NULL,
   alert_key VARCHAR(120) NOT NULL,
-  read_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  read_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_user_alert (user_id, alert_key),
   INDEX idx_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Defaults used by app/admin/settings.php. Existing configured values are kept.
+-- Defaults used by app/admin/settings.php
+-- (setup_completed is NOT inserted here; the setup wizard writes it)
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
   ('default_avg_speed_kmh', '40'),
   ('delay_threshold_minutes', '15'),
   ('barangay_list', 'Agusan Canyon\nAlae\nDahilayan\nDamilag\nDalirig\nDiclum\nGuilang-guilang\nKalugmanan\nLindaban\nLingion\nLunocan\nMaluko\nMambatangan\nMampayag\nMinsuro\nSan Miguel\nSankanan\nSantiago\nTankulan (Poblacion)\nTicala');
 
-
--- =====================================================================
--- DEMO DATA: see db/seed-demo.sql (empty databases only).
--- =====================================================================
-
--- Fleet: 2 Ambulance, 2 PTV, 1 Water Tanker, 1 Fire Truck, 1 Pick Up -----
--- All start at the LDRRMO base and are a shared pool (responder_id NULL).
+-- Fleet defaults: all start at the LDRRMO base as a shared pool
 INSERT INTO ptv_units (unit_name, plate_no, vehicle_type, status, current_lat, current_lng) VALUES
 ('Ambulance 1',    NULL,        'Ambulance',                       'Available', 8.3717147, 124.8571756),
 ('Ambulance 2',    NULL,        'Ambulance',                       'Available', 8.3717147, 124.8571756),
