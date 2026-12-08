@@ -21,7 +21,7 @@ $username = 'root';
 $password = '';
 $baseUrl = 'https://localhost/hopeline';
 $secrets = getenv('HOPELINE_SECRETS_FILE');
-if ($secrets === false || $secrets === '') $secrets = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . 'hopeline-secrets.php';
+if ($secrets === false || $secrets === '') $secrets = dirname(__DIR__) . '/private/hopeline_secrets.php';
 if (is_file($secrets)) { require $secrets; }
 $host = getenv('HOPELINE_DB_HOST') !== false ? getenv('HOPELINE_DB_HOST') : $host;
 $dbname = getenv('HOPELINE_DB_NAME') !== false ? getenv('HOPELINE_DB_NAME') : $dbname;
