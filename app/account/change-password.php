@@ -27,8 +27,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (password_verify($new, $hash)) {
             redirectAfterPost('change-password.php', 'Choose a password different from your current password.', 'error');
         }
-        $stmt = $pdo->prepare('UPDATE users SET password = ? WHERE id = ?');
+        $stmt = $pdo->prepare('UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?');
         $stmt->execute([password_hash($new, PASSWORD_DEFAULT), (int)$_SESSION['user_id']]);
+        $_SESSION['must_change_password'] = 0;
         session_regenerate_id(true);
         redirectAfterPost('change-password.php', 'Password changed successfully.');
     } catch (PDOException $e) {
